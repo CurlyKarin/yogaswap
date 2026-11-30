@@ -1026,6 +1026,53 @@ describe("useCourseSwaps", () => {
     confirmSpy.mockRestore();
   });
 
+  it("adjustGuestCount: 409 needs_confirm → createOverride Retry mit Flag", async () => {
+    const setOverrides = vi.fn();
+    const fetchData = vi.fn().mockResolvedValue(undefined);
+    const needsConfirm = Object.assign(new Error("Die Raumgrenze (10 Plätze) würde überschritten (11)."), {
+      code: "capacity_exceeded_needs_confirm",
+    });
+    (createOverride as ReturnType<typeof vi.fn>)
+      .mockRejectedValueOnce(needsConfirm)
+      .mockResolvedValueOnce(undefined);
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const { result } = renderHook(() =>
+      useCourseSwaps(
+        [course],
+        [],
+        setOverrides as unknown as (
+          value: CourseDateOverride[] | ((prev: CourseDateOverride[]) => CourseDateOverride[])
+        ) => void,
+        [],
+        vi.fn(),
+        baseUser,
+        { nickname: baseUser.nickname },
+        fetchData,
+      ),
+    );
+
+    await act(async () => {
+      await result.current.adjustGuestCount(course, "2099-06-16", 1);
+    });
+
+    expect(confirmSpy).toHaveBeenCalled();
+    expect(createOverride).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ anonymousTrialCount: 1 }),
+    );
+    expect(createOverride).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        anonymousTrialCount: 1,
+        confirmExceedMaxCapacity: true,
+      }),
+    );
+    expect(updateOverride).not.toHaveBeenCalled();
+    expect(fetchData).toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
   it("adjustGuestCount legt Override per createOverride an", async () => {
     const setOverrides = vi.fn();
     const fetchData = vi.fn().mockResolvedValue(undefined);
