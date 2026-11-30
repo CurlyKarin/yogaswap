@@ -1,0 +1,33 @@
+---
+description: Vor PR-Erstellung Review (Bugbot), wenn es fachlich Sinn ergibt
+alwaysApply: true
+---
+
+# Review vor Pull Request
+
+Wenn die Nutzerin einen **PR** verlangt (oder „committen und PR“), vor `gh pr create` prüfen, ob ein Review sinnvoll ist.
+
+## Wann Review (Bugbot)
+
+- Feature-/Bug-Tickets mit Verhalten, API, Rechten, Kapazität, Absage/Tausch, Deploy-relevantem Backend
+- Nicht-triviale Diffs (mehrere Dateien / neue Lambda/Route / Settings-Default)
+
+Dann: **Bugbot-Review** der Branch-Änderungen (`review-bugbot` / Bugbot-Subagent), Findings kurz zeigen (Severity-Tabelle), danach erst PR — außer die Nutzerin will den PR bewusst ohne oder trotz offener Punkte.
+
+## Wann überspringen
+
+- Reine Docs, Tippfehler, Kommentar, triviale Test-Anpassung ohne Logik
+- Nutzerin sagt explizit „ohne Review“ / „direkt PR“
+- Bereits in derselben Session frisch reviewed und Diff seitdem nur Review-Fixes
+
+## Ablauf
+
+1. Review ausführen (falls sinnvoll)
+2. Findings kurz berichten; klar sagen, was vor dem PR noch gefixt werden sollte
+3. Bei schweren Findings: Fix vorschlagen/umsetzen **oder** nachfragen — nicht stillschweigend PR öffnen
+4. PR erst nach Review-Schritt bzw. bewusster Freigabe
+
+## Abgrenzung
+
+- Ersetzt nicht „erst testen lassen“ (`no-auto-commit-pr.mdc`)
+- Security-Review nur wenn ausdrücklich verlangt
