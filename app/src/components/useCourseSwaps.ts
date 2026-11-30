@@ -1164,19 +1164,18 @@ export function useCourseSwaps(
 
       setOverrides((prev) => upsertCourseDateOverride(prev, nextOverride, course.id, dateIso));
 
-      try {
+      const persistGuests = async (confirmExceed: boolean) => {
         if (existing) {
           await updateOverride(course.id, dateIso, {
             anonymousTrialCount: nextGuests,
-            ...(confirmExceedMaxCapacity ? { confirmExceedMaxCapacity: true } : {}),
+            ...(confirmExceed ? { confirmExceedMaxCapacity: true } : {}),
           });
         } else {
           await createOverride({
             ...nextOverride,
-            ...(confirmExceedMaxCapacity ? { confirmExceedMaxCapacity: true } : {}),
+            ...(confirmExceed ? { confirmExceedMaxCapacity: true } : {}),
           });
         }
-
         if (delta < 0) {
           const response = await processPromotions();
           if (response?.overrides) {
@@ -1187,12 +1186,33 @@ export function useCourseSwaps(
         } else {
           await fetchData();
         }
+      };
+
+      try {
+        await persistGuests(confirmExceedMaxCapacity);
       } catch (err) {
         console.error("Error adjusting guest count:", err);
         const code = apiErrorCode(err);
-        if (code === "capacity_exceeded_needs_confirm") {
-          alert(apiErrorMessage(err, "Raumgrenze würde überschritten."));
-        } else if (code === "capacity_exceeded_blocked") {
+        if (code === "capacity_exceeded_needs_confirm" && delta > 0) {
+          // Server verlangt Bestätigung (z. B. Stale lokal / Race) — einmal nachfragen und retry.
+          const ok = window.confirm(
+            `${apiErrorMessage(err, "Raumgrenze würde überschritten.")}\n\nTrotzdem Gastplatz hinzufügen?`,
+          );
+          if (!ok) {
+            await fetchData();
+            return;
+          }
+          try {
+            await persistGuests(true);
+            return;
+          } catch (retryErr) {
+            console.error("Retry adjusting guest count failed:", retryErr);
+            alert(apiErrorMessage(retryErr, "Gastplatz konnte nicht gespeichert werden."));
+            await fetchData();
+            return;
+          }
+        }
+        if (code === "capacity_exceeded_blocked") {
           alert(apiErrorMessage(err, "Raumgrenze erreicht — Aktion blockiert."));
         } else {
           alert("Gastplatz konnte nicht gespeichert werden. Daten werden neu geladen.");
