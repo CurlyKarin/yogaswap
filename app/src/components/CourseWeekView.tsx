@@ -51,7 +51,7 @@ type Props = {
     toDateIso: string,
     userName: string,
   ) => void;
-  cancelSwap: (swap: Swap, clickedCourseId: number) => void;
+  cancelSwap: (swap: Swap, clickedCourseId: number, clickedDateIso: string) => void;
   canManageGuestSeats?: boolean;
   onAdjustGuestCount?: (course: Course, dateIso: string, delta: 1 | -1) => Promise<void>;
   onPromoteWaitlistPerson?: (

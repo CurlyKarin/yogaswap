@@ -28,7 +28,7 @@ type Props = {
   onToggleAbsence: (course: Course, dateIso: string, userName: string) => Promise<boolean>;
   confirmSwap: (fromCourse: Course, fromDateIso: string, toCourseId: number, toDateIso: string, userName: string) => void;
   requestSwap: (fromCourse: Course, fromDateIso: string, toCourseId: number, toDateIso: string, userName: string) => void;
-  cancelSwap: (swap: Swap, clickedCourseId: number) => void;
+  cancelSwap: (swap: Swap, clickedCourseId: number, clickedDateIso: string) => void;
   /** Wochenansicht: vorausgewählter Termin beim Wechsel der Kalenderwoche. */
   initialSelectedDate?: Date;
   /** Wochenansicht: z. B. Kalenderwoche anpassen, wenn ein anderer Termin gewählt wird. */

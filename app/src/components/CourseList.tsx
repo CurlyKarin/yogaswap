@@ -98,7 +98,7 @@ type Props = {
     toDateIso: string,
     userName: string,
   ) => void;
-  cancelSwap: (swap: Swap, clickedCourseId: number) => void;
+  cancelSwap: (swap: Swap, clickedCourseId: number, clickedDateIso: string) => void;
   adjustGuestCount: (course: Course, dateIso: string, delta: 1 | -1) => Promise<void>;
   promoteWaitlistPerson: (
     course: Course,

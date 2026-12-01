@@ -63,7 +63,7 @@ type CourseTermActionsProps = {
   onToggleAbsence: (outcome: AbsenceToggleOutcome) => void;
   onOpenSwapModal: () => void;
   onCloseSwapModal: () => void;
-  onCancelSwap: (swap: Swap, clickedCourseId: number) => void;
+  onCancelSwap: (swap: Swap, clickedCourseId: number, clickedDateIso: string) => void;
   onConfirmSwap: (targetCourseId: number, targetDateIso: string) => void;
   onRequestSwap: (targetCourseId: number, targetDateIso: string) => void;
 };
@@ -156,7 +156,7 @@ export default function CourseTermActions({
                   termIso={selectedDateKey}
                   labelExtras={termActionExtras}
                   className="secondary danger"
-                  onClick={() => onCancelSwap(swapForThisTerm, course.id)}
+                  onClick={() => onCancelSwap(swapForThisTerm, course.id, selectedDateKey)}
                 />
               )}
             </>
@@ -217,7 +217,7 @@ export default function CourseTermActions({
                 termIso={selectedDateKey}
                 labelExtras={termActionExtras}
                 className="secondary danger"
-                onClick={() => onCancelSwap(swapForThisTerm, course.id)}
+                onClick={() => onCancelSwap(swapForThisTerm, course.id, selectedDateKey)}
               />
             ) : null}
             {canSwapFromPastCancelled ? (
@@ -261,7 +261,7 @@ export default function CourseTermActions({
               termIso={selectedDateKey}
               labelExtras={termActionExtras}
               className="secondary danger"
-              onClick={() => onCancelSwap(swapForThisTerm, course.id)}
+              onClick={() => onCancelSwap(swapForThisTerm, course.id, selectedDateKey)}
             />
           </div>
         ) : null
@@ -279,7 +279,7 @@ export default function CourseTermActions({
                 termIso={selectedDateKey}
                 labelExtras={termActionExtras}
                 className="secondary danger"
-                onClick={() => onCancelSwap(swapForWaitlist, course.id)}
+                onClick={() => onCancelSwap(swapForWaitlist, course.id, selectedDateKey)}
               />
             </div>
           ) : (
@@ -302,7 +302,9 @@ export default function CourseTermActions({
                 termIso={swapTermIsoForCourse(swap, course.id)}
                 labelExtras={[formatSwapStatusLine(swap, course.id, allCourses)]}
                 className="secondary danger"
-                onClick={() => onCancelSwap(swap, course.id)}
+                onClick={() =>
+                  onCancelSwap(swap, course.id, swapTermIsoForCourse(swap, course.id))
+                }
               />
             </div>
           ))}
