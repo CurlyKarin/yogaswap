@@ -742,24 +742,24 @@ export function useCourseSwaps(
   );
 
   /**
-   * Swap löschen
-   * 
-   * @param {Swap} swap - der zu löschende Swap
-   * @param {number} clickedCourseId - die ID des Kurses, auf den der Benutzer geklickt hat
-   * 
-   * @returns {Promise<void>}
+   * Swap löschen / am Ziel kurzfristig absagen.
+   *
+   * `clickedDateIso` ist nötig, damit Same-Course-Datums-Tausche (Ursprung und Ziel
+   * gleiche Kurs-ID) Origin vs. Ziel korrekt unterscheiden (#458).
    */
   const cancelSwap = useCallback(
-    async (swap: Swap, clickedCourseId: number) => {
+    async (swap: Swap, clickedCourseId: number, clickedDateIso: string) => {
       try {
-        console.log("[cancelSwap use] START", { swap, clickedCourseId, swaps });
+        console.log("[cancelSwap use] START", { swap, clickedCourseId, clickedDateIso, swaps });
         if (!canCancelSwap(swap, courses)) {
           alert(
             "Dieser Tausch kann nicht mehr abgebrochen werden — Ursprung und Zieltermin liegen in der Vergangenheit.",
           );
           return;
         }
-        const isOrigin = swap.fromCourseId === clickedCourseId;
+        // Kurs-ID allein reicht nicht: Rolling-Kurse tauschen oft zwischen zwei Terminen desselben Kurses.
+        const isOrigin =
+          swap.fromCourseId === clickedCourseId && sameInstant(swap.fromDate, clickedDateIso);
         const targetCourse = courses.find((c) => c.id === swap.toCourseId);
         const cutoffMinutes = resolveCancellationSwapCutoffMinutes(tenantSettings);
         const targetInCutoff =
@@ -772,15 +772,17 @@ export function useCourseSwaps(
             console.error("Invalid swap data: missing participantId", swap);
             return;
           }
-          const targetOverride = filteredOverrides.find(
-            (o) => o.courseId === swap.toCourseId && o.date === swap.toDate,
+          const targetOverride = findOverrideForCourseDate(
+            filteredOverrides,
+            swap.toCourseId,
+            swap.toDate,
           );
           const isSn = isShortNoticeCancelled(targetOverride, participantId);
           const baseOverride = toDeltaOverrideBase(
             targetCourse,
             swap.toCourseId,
             swap.toDate,
-            targetOverride,
+            targetOverride ?? null,
           );
           const nextShortNotice = isSn
             ? removeUserCaseInsensitive(baseOverride.shortNoticeCancellations ?? [], participantId)
@@ -813,7 +815,7 @@ export function useCourseSwaps(
           return;
         }
 
-        console.log("[cancelSwap] START", { swap, clickedCourseId, isOrigin });
+        console.log("[cancelSwap] START", { swap, clickedCourseId, clickedDateIso, isOrigin });
 
         const swapsToDelete = isOrigin
           ? swaps.filter(
@@ -824,20 +826,8 @@ export function useCourseSwaps(
             )
           : [swap];
 
-        // API-Aufrufe für Löschung
-        await Promise.all(
-          swapsToDelete.map(async (s) => {
-            // Sicherstellen, dass alle Felder vorhanden sind
-            if (!s.fromDate || !s.fromCourseId || !s.toDate || !s.toCourseId || !s.participantId) {
-              console.error('Invalid swap data:', s);
-              return;
-            }
-            console.log("[cancelSwap] Deleting swap:", s);
-            await deleteSwap(s);
-          })
-        );
-
-        // 1) Overrides bereinigen — alle betroffenen Swaps in swapsToDelete berücksichtigen
+        // Overrides zuerst bereinigen, dann Swap löschen (#458): sonst bleibt bei
+        // abgelehntem Override-Update (z. B. Cutoff) die Person in `swapped` ohne Swap.
         const overridePatches: Array<{
           courseId: number;
           date: string;
@@ -905,8 +895,19 @@ export function useCourseSwaps(
           overridePatches.map(({ courseId, date, patch }) => updateOverride(courseId, date, patch)),
         );
         if (overridePatches.length > 0) {
-          setOverrides(nextOverrides);
+          setOverrides(() => nextOverrides);
         }
+
+        await Promise.all(
+          swapsToDelete.map(async (s) => {
+            if (!s.fromDate || !s.fromCourseId || !s.toDate || !s.toCourseId || !s.participantId) {
+              console.error("Invalid swap data:", s);
+              return;
+            }
+            console.log("[cancelSwap] Deleting swap:", s);
+            await deleteSwap(s);
+          }),
+        );
 
         try {
           await processRingSwaps();
@@ -1267,20 +1268,43 @@ export function useCourseSwaps(
         acknowledgeCutoff = true;
       }
 
+      const applyPromoteThenPromotions = async (response: {
+        swaps?: Swap[];
+        overrides?: CourseDateOverride[];
+      }) => {
+        if (response.overrides) {
+          setOverrides((prev) =>
+            mergeOverridesPreservingShortNotice(prev, response.overrides!),
+          );
+        }
+        if (response.swaps) {
+          setSwaps(response.swaps);
+        }
+        // #459: Nach Staff-Übernahme Promotion-Pass — freier Ursprung / weitere WL nachrücken
+        // (gleiches Muster wie Gast − / cancelSwap; Fehler hier darf Promote nicht rückgängig machen).
+        try {
+          const promo = await processPromotions();
+          if (promo?.swaps && promo?.overrides) {
+            setSwaps(promo.swaps);
+            setOverrides((prev) =>
+              mergeOverridesPreservingShortNotice(prev, promo.overrides!),
+            );
+          } else if (!response.swaps) {
+            await fetchData();
+          }
+        } catch (promoErr) {
+          console.warn("processPromotions after staff promote failed:", promoErr);
+          await fetchData();
+        }
+      };
+
       try {
         const response = await promoteWaitlistPersonApi(course.id, dateIso, {
           participantId: trimmed,
           ...(confirmExceedMaxCapacity ? { confirmExceedMaxCapacity: true } : {}),
           ...(acknowledgeCutoff ? { acknowledgeCutoff: true } : {}),
         });
-        if (response.overrides) {
-          setOverrides((prev) => mergeOverridesPreservingShortNotice(prev, response.overrides));
-        }
-        if (response.swaps) {
-          setSwaps(response.swaps);
-        } else {
-          await fetchData();
-        }
+        await applyPromoteThenPromotions(response);
       } catch (err) {
         console.error("Error promoting waitlist person:", err);
         const apiErr = err as PromoteWaitlistApiError;
@@ -1305,16 +1329,7 @@ export function useCourseSwaps(
                 confirmExceedMaxCapacity || code === "capacity_exceeded_needs_confirm",
               acknowledgeCutoff: acknowledgeCutoff || code === "cutoff_needs_ack",
             });
-            if (response.overrides) {
-              setOverrides((prev) =>
-                mergeOverridesPreservingShortNotice(prev, response.overrides),
-              );
-            }
-            if (response.swaps) {
-              setSwaps(response.swaps);
-            } else {
-              await fetchData();
-            }
+            await applyPromoteThenPromotions(response);
             return;
           } catch (retryErr) {
             console.error("Retry promote waitlist failed:", retryErr);

@@ -250,6 +250,187 @@ describe('updateOverride Lambda', () => {
     expect(dynamoMock.commandCalls(UpdateItemCommand)).toHaveLength(0);
   });
 
+  it('allows removing swapped-in while still over maxCapacity (#458)', async () => {
+    dynamoMock
+      .on(GetItemCommand)
+      .resolvesOnce({
+        Item: {
+          tenantId: { S: 'default-tenant' },
+          courseId: { S: '1' },
+          time: { S: '10:00' },
+          capacity: { N: '7' },
+          overbookLimit: { N: '0' },
+          participants: {
+            L: [
+              { S: 'a' },
+              { S: 'b' },
+              { S: 'c' },
+              { S: 'd' },
+              { S: 'e' },
+              { S: 'f' },
+            ],
+          },
+        },
+      })
+      .resolvesOnce({
+        Item: {
+          tenantId: { S: 'default-tenant' },
+          courseId_date: { S: '1_2025-10-01' },
+          courseId: { S: '1' },
+          date: { S: '2025-10-01' },
+          participants: { L: [] },
+          cancelledParticipants: { L: [] },
+          // Soft-Exceed: 6 Stamm + 2 Swap-ins = 8 > max 7
+          swapped: { L: [{ S: 'xavier' }, { S: 'yara' }] },
+        },
+      });
+    dynamoMock.on(QueryCommand).resolves({ Items: [] });
+    dynamoMock.on(UpdateItemCommand).resolves({});
+
+    const event: APIGatewayProxyEvent = {
+      pathParameters: { courseId: '1', date: '2025-10-01' },
+      body: JSON.stringify({
+        participants: [],
+        swapped: ['yara'],
+      }),
+      headers: {},
+      multiValueHeaders: {},
+      httpMethod: 'PUT',
+      isBase64Encoded: false,
+      path: '/overrides/1/2025-10-01',
+      queryStringParameters: null,
+      multiValueQueryStringParameters: null,
+      stageVariables: null,
+      resource: '',
+      requestContext: {} as any,
+    };
+
+    const result = await handler(event);
+    expect(result.statusCode).toBe(200);
+    expect(dynamoMock.commandCalls(UpdateItemCommand)).toHaveLength(1);
+  });
+
+  it('allows SN flag while still over maxCapacity (#458)', async () => {
+    dynamoMock
+      .on(GetItemCommand)
+      .resolvesOnce({
+        Item: {
+          tenantId: { S: 'default-tenant' },
+          courseId: { S: '1' },
+          time: { S: '10:00' },
+          capacity: { N: '7' },
+          overbookLimit: { N: '0' },
+          participants: {
+            L: [
+              { S: 'a' },
+              { S: 'b' },
+              { S: 'c' },
+              { S: 'd' },
+              { S: 'e' },
+              { S: 'f' },
+              { S: 'g' },
+            ],
+          },
+        },
+      })
+      .resolvesOnce({
+        Item: {
+          tenantId: { S: 'default-tenant' },
+          courseId_date: { S: '1_2025-10-01' },
+          courseId: { S: '1' },
+          date: { S: '2025-10-01' },
+          participants: { L: [] },
+          cancelledParticipants: { L: [] },
+          swapped: { L: [{ S: 'xavier' }] },
+        },
+      });
+    dynamoMock.on(QueryCommand).resolves({ Items: [] });
+    dynamoMock.on(UpdateItemCommand).resolves({});
+
+    // Belegung bleibt 8 > 7; nur SN-Flag + swapped unverändert (wie cancelSwap Cutoff)
+    const event: APIGatewayProxyEvent = {
+      pathParameters: { courseId: '1', date: '2025-10-01' },
+      body: JSON.stringify({
+        participants: [],
+        swapped: ['xavier'],
+        shortNoticeCancellations: ['xavier'],
+      }),
+      headers: {},
+      multiValueHeaders: {},
+      httpMethod: 'PUT',
+      isBase64Encoded: false,
+      path: '/overrides/1/2025-10-01',
+      queryStringParameters: null,
+      multiValueQueryStringParameters: null,
+      stageVariables: null,
+      resource: '',
+      requestContext: {} as any,
+    };
+
+    const result = await handler(event);
+    expect(result.statusCode).toBe(200);
+  });
+
+  it('still blocks roster increase while over maxCapacity', async () => {
+    dynamoMock
+      .on(GetItemCommand)
+      .resolvesOnce({
+        Item: {
+          tenantId: { S: 'default-tenant' },
+          courseId: { S: '1' },
+          time: { S: '10:00' },
+          capacity: { N: '7' },
+          overbookLimit: { N: '0' },
+          participants: {
+            L: [
+              { S: 'a' },
+              { S: 'b' },
+              { S: 'c' },
+              { S: 'd' },
+              { S: 'e' },
+              { S: 'f' },
+              { S: 'g' },
+            ],
+          },
+        },
+      })
+      .resolvesOnce({
+        Item: {
+          tenantId: { S: 'default-tenant' },
+          courseId_date: { S: '1_2025-10-01' },
+          courseId: { S: '1' },
+          date: { S: '2025-10-01' },
+          participants: { L: [] },
+          cancelledParticipants: { L: [] },
+          swapped: { L: [{ S: 'xavier' }] },
+        },
+      });
+    dynamoMock.on(QueryCommand).resolves({ Items: [] });
+
+    const event: APIGatewayProxyEvent = {
+      pathParameters: { courseId: '1', date: '2025-10-01' },
+      body: JSON.stringify({
+        participants: [],
+        swapped: ['xavier', 'yara'],
+      }),
+      headers: {},
+      multiValueHeaders: {},
+      httpMethod: 'PUT',
+      isBase64Encoded: false,
+      path: '/overrides/1/2025-10-01',
+      queryStringParameters: null,
+      multiValueQueryStringParameters: null,
+      stageVariables: null,
+      resource: '',
+      requestContext: {} as any,
+    };
+
+    const result = await handler(event);
+    expect(result.statusCode).toBe(400);
+    expect(JSON.parse(result.body).error).toMatch(/Maximal 7 Plätze/i);
+    expect(dynamoMock.commandCalls(UpdateItemCommand)).toHaveLength(0);
+  });
+
   it('allows reducing guests while still over maxCapacity (#427)', async () => {
     dynamoMock
       .on(GetItemCommand)

@@ -16,6 +16,7 @@ import {
 import { mapOverrideItem, mapStringList, stringListAttribute, anonymousTrialCountAttribute } from '../shared/overrideDynamo';
 import { courseCapacityFromDynamoItem, validateParticipantsForCourse } from '../shared/courseCapacityDynamo';
 import {
+  resolveEffectiveOccupancy,
   resolveEffectiveTermOccupancy,
   resolveStemForDate,
   shouldNotifyInstructorsForTermParticipation,
@@ -233,39 +234,55 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
         enrollments,
         date,
       );
+      const previousEffective = resolveEffectiveTermOccupancy(
+        courseForOccupancy,
+        before,
+        enrollments,
+        date,
+      );
       const capacityError = validateParticipantsForCourse(
         effective.participants,
         capacityFields,
         merged.anonymousTrialCount ?? 0,
       );
       if (capacityError) {
-        // Soft-Überschreiten nur für Gast ± (#427); Roster-Updates bleiben hart an maxCapacity.
+        // Soft-Überschreiten nur für Gast ± (#427). Roster: nur Erhöhungen hart blocken —
+        // Absage/SN/Swap-Cancel nach Soft-Exceed dürfen auch bei weiterhin > max (#458).
         const guestOnlySoftPath =
           updates.anonymousTrialCount !== undefined &&
           updates.participants === undefined &&
           updates.cancelledParticipants === undefined &&
           updates.swapped === undefined;
-        if (!guestOnlySoftPath) {
+        const previousOccupancy = resolveEffectiveOccupancy(
+          previousEffective.participants.length,
+          before?.anonymousTrialCount ?? 0,
+        );
+        const nextOccupancy = resolveEffectiveOccupancy(
+          effective.participants.length,
+          merged.anonymousTrialCount ?? 0,
+        );
+        if (guestOnlySoftPath) {
+          const previousGuests = before?.anonymousTrialCount ?? 0;
+          const nextGuests = merged.anonymousTrialCount ?? 0;
+          // Verringern (oder gleich) immer erlauben — auch wenn danach noch über maxCapacity.
+          const isGuestIncrease = nextGuests > previousGuests;
+          if (isGuestIncrease) {
+            if (!tenantSettings && tenantsTable) {
+              tenantSettings = await loadTenantSettings(client, tenantsTable, tenantId);
+            }
+            const gate = gateStaffOccupancy({
+              participantCount: effective.participants.length,
+              course: capacityFields,
+              guestCount: nextGuests,
+              tenantSettings,
+              confirmExceedMaxCapacity: updates.confirmExceedMaxCapacity === true,
+            });
+            if (!gate.ok) {
+              return { statusCode: gate.statusCode, body: JSON.stringify(gate.body) };
+            }
+          }
+        } else if (nextOccupancy > previousOccupancy) {
           return { statusCode: 400, body: JSON.stringify({ error: capacityError }) };
-        }
-        const previousGuests = before?.anonymousTrialCount ?? 0;
-        const nextGuests = merged.anonymousTrialCount ?? 0;
-        // Verringern (oder gleich) immer erlauben — auch wenn danach noch über maxCapacity.
-        const isGuestIncrease = nextGuests > previousGuests;
-        if (isGuestIncrease) {
-          if (!tenantSettings && tenantsTable) {
-            tenantSettings = await loadTenantSettings(client, tenantsTable, tenantId);
-          }
-          const gate = gateStaffOccupancy({
-            participantCount: effective.participants.length,
-            course: capacityFields,
-            guestCount: nextGuests,
-            tenantSettings,
-            confirmExceedMaxCapacity: updates.confirmExceedMaxCapacity === true,
-          });
-          if (!gate.ok) {
-            return { statusCode: gate.statusCode, body: JSON.stringify(gate.body) };
-          }
         }
       }
     }

@@ -15,12 +15,17 @@ vi.mock("../api/overrides", () => ({
   updateOverride: vi.fn(),
 }));
 
+vi.mock("../api/promoteWaitlist", () => ({
+  promoteWaitlistPerson: vi.fn(),
+}));
+
 vi.mock("../lib/waitlist", () => ({
   getEffectiveWaitlist: vi.fn().mockReturnValue([]),
 }));
 
 const { createSwap, deleteSwap, processPromotions, processRingSwaps } = await import("../api/swaps");
 const { createOverride, updateOverride } = await import("../api/overrides");
+const { promoteWaitlistPerson: promoteWaitlistPersonApi } = await import("../api/promoteWaitlist");
 
 const baseUser: User = {
   nickname: "alice",
@@ -62,6 +67,11 @@ describe("useCourseSwaps", () => {
     vi.clearAllMocks();
     (updateOverride as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
     (createOverride as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    (promoteWaitlistPersonApi as ReturnType<typeof vi.fn>).mockResolvedValue({
+      message: "ok",
+      swaps: [],
+      overrides: [],
+    });
     (processRingSwaps as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       message: "Ring swap analysis complete",
       diagnostics: {
@@ -435,7 +445,7 @@ describe("useCourseSwaps", () => {
     );
 
     await act(async () => {
-      await result.current.cancelSwap(pendingSwap, 1);
+      await result.current.cancelSwap(pendingSwap, 1, "2099-06-16");
     });
 
     expect(deleteSwap).toHaveBeenCalledTimes(1);
@@ -521,7 +531,7 @@ describe("useCourseSwaps", () => {
     );
 
     await act(async () => {
-      await result.current.cancelSwap(pendingToA, 1);
+      await result.current.cancelSwap(pendingToA, 1, "2099-06-16");
     });
 
     expect(deleteSwap).toHaveBeenCalledTimes(2);
@@ -587,7 +597,7 @@ describe("useCourseSwaps", () => {
     );
 
     await act(async () => {
-      await result.current.cancelSwap(pendingToTarget, 1);
+      await result.current.cancelSwap(pendingToTarget, 1, "2099-06-16");
     });
 
     expect(updateOverride).toHaveBeenCalledWith(2, "2099-06-17", { waitlist: [] });
@@ -699,7 +709,7 @@ describe("useCourseSwaps", () => {
     );
 
     await act(async () => {
-      await result.current.cancelSwap(historicalSwap, 1);
+      await result.current.cancelSwap(historicalSwap, 1, "2020-01-06");
     });
 
     expect(alertSpy).toHaveBeenCalledWith(
@@ -708,6 +718,172 @@ describe("useCourseSwaps", () => {
     expect(deleteSwap).not.toHaveBeenCalled();
 
     alertSpy.mockRestore();
+  });
+
+  it("cancelSwap #458: aktiver Same-Course-Zieltermin im Cutoff → SN, Swap bleibt", async () => {
+    vi.useFakeTimers();
+    // Kurs 10:00, Cutoff 60 Min → 09:30 liegt im Fenster
+    vi.setSystemTime(new Date(2099, 5, 23, 9, 30));
+
+    const rollingCourse: Course = {
+      ...course,
+      id: 5,
+      name: "DoYoDurchgehend",
+      time: "10:00",
+      dates: ["2099-06-16", "2099-06-23"],
+      participants: ["alice"],
+    };
+    const originOverride: CourseDateOverride = {
+      courseId: 5,
+      date: "2099-06-16",
+      participants: [],
+      cancelledParticipants: ["alice"],
+      swapped: [],
+      waitlist: [],
+    };
+    const targetOverride: CourseDateOverride = {
+      courseId: 5,
+      date: "2099-06-23",
+      participants: [],
+      cancelledParticipants: [],
+      swapped: ["alice"],
+      waitlist: [],
+    };
+    const activeSameCourseSwap: Swap = {
+      participantId: "alice",
+      fromCourseId: 5,
+      fromDate: "2099-06-16",
+      toCourseId: 5,
+      toDate: "2099-06-23",
+      status: "active",
+    };
+
+    const fetchData = vi.fn().mockResolvedValue(undefined);
+    let latestOverrides = [originOverride, targetOverride];
+    const setOverrides = vi.fn((updater: (prev: CourseDateOverride[]) => CourseDateOverride[]) => {
+      latestOverrides = updater(latestOverrides);
+    });
+    const setSwaps = vi.fn();
+    (updateOverride as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+
+    const { result } = renderHook(() =>
+      useCourseSwaps(
+        [rollingCourse],
+        latestOverrides,
+        setOverrides as unknown as (
+          value: CourseDateOverride[] | ((prev: CourseDateOverride[]) => CourseDateOverride[])
+        ) => void,
+        [activeSameCourseSwap],
+        setSwaps as unknown as (value: Swap[] | ((prev: Swap[]) => Swap[])) => void,
+        baseUser,
+        { nickname: baseUser.nickname },
+        fetchData,
+      ),
+    );
+
+    await act(async () => {
+      // Klick am ZIEL-Termin — früher nur courseId → fälschlich isOrigin
+      await result.current.cancelSwap(activeSameCourseSwap, 5, "2099-06-23");
+    });
+
+    expect(deleteSwap).not.toHaveBeenCalled();
+    expect(updateOverride).toHaveBeenCalledWith(
+      5,
+      "2099-06-23",
+      expect.objectContaining({
+        swapped: ["alice"],
+        shortNoticeCancellations: ["alice"],
+      }),
+    );
+    expect(latestOverrides.find((o) => o.date === "2099-06-23")?.shortNoticeCancellations).toEqual([
+      "alice",
+    ]);
+  });
+
+  it("cancelSwap #458: aktiver Promote-Swap am Ziel außerhalb Cutoff entfernt aus swapped", async () => {
+    const originCourse: Course = {
+      ...course,
+      id: 1,
+      participants: ["xavier"],
+      dates: ["2099-06-16"],
+    };
+    const targetCourse: Course = {
+      ...course,
+      id: 2,
+      name: "DoYoDurchgehend",
+      participants: ["bob"],
+      dates: ["2099-06-23"],
+    };
+    const targetOverride: CourseDateOverride = {
+      courseId: 2,
+      date: "2099-06-23",
+      participants: [],
+      cancelledParticipants: [],
+      swapped: ["xavier"],
+      waitlist: [],
+    };
+    const originOverride: CourseDateOverride = {
+      courseId: 1,
+      date: "2099-06-16",
+      participants: [],
+      cancelledParticipants: ["xavier"],
+      swapped: [],
+      waitlist: [],
+    };
+    const activePromoteSwap: Swap = {
+      participantId: "xavier",
+      fromCourseId: 1,
+      fromDate: "2099-06-16",
+      toCourseId: 2,
+      toDate: "2099-06-23",
+      status: "active",
+    };
+
+    const fetchData = vi.fn().mockResolvedValue(undefined);
+    let latestOverrides = [originOverride, targetOverride];
+    const setOverrides = vi.fn((updater: (prev: CourseDateOverride[]) => CourseDateOverride[]) => {
+      latestOverrides = typeof updater === "function" ? updater(latestOverrides) : updater;
+    });
+    const setSwaps = vi.fn();
+    (deleteSwap as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    (updateOverride as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+    (processPromotions as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      swaps: [],
+      overrides: [
+        originOverride,
+        { ...targetOverride, swapped: [] },
+      ],
+    });
+
+    const { result } = renderHook(() =>
+      useCourseSwaps(
+        [originCourse, targetCourse],
+        latestOverrides,
+        setOverrides as unknown as (
+          value: CourseDateOverride[] | ((prev: CourseDateOverride[]) => CourseDateOverride[])
+        ) => void,
+        [activePromoteSwap],
+        setSwaps as unknown as (value: Swap[] | ((prev: Swap[]) => Swap[])) => void,
+        { nickname: "xavier", email: "", role: "participant" },
+        { nickname: "xavier" },
+        fetchData,
+      ),
+    );
+
+    await act(async () => {
+      await result.current.cancelSwap(activePromoteSwap, 2, "2099-06-23");
+    });
+
+    expect(updateOverride).toHaveBeenCalledWith(
+      2,
+      "2099-06-23",
+      expect.objectContaining({ swapped: [] }),
+    );
+    // Override vor Swap-Delete (#458)
+    const updateOrder = (updateOverride as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0];
+    const deleteOrder = (deleteSwap as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0];
+    expect(updateOrder).toBeLessThan(deleteOrder);
+    expect(deleteSwap).toHaveBeenCalledTimes(1);
   });
 
   it("confirmSwap löst übrige pending Anfragen vom selben Ursprung auf", async () => {
@@ -1136,6 +1312,53 @@ describe("useCourseSwaps", () => {
 
     expect(updateOverride).toHaveBeenCalledWith(1, "2099-06-16", { anonymousTrialCount: 0 });
     expect(processPromotions).toHaveBeenCalled();
+  });
+
+  it("promoteWaitlistPerson ruft nach Erfolg processPromotions auf (#459)", async () => {
+    const setOverrides = vi.fn();
+    const setSwaps = vi.fn();
+    const fetchData = vi.fn().mockResolvedValue(undefined);
+    const targetOverride: CourseDateOverride = {
+      courseId: 1,
+      date: "2099-06-16",
+      participants: [],
+      cancelledParticipants: [],
+      swapped: [],
+      waitlist: ["xavier"],
+    };
+    (promoteWaitlistPersonApi as ReturnType<typeof vi.fn>).mockResolvedValue({
+      message: "ok",
+      swaps: [],
+      overrides: [{ ...targetOverride, waitlist: [], swapped: ["xavier"] }],
+    });
+    (processPromotions as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      swaps: [],
+      overrides: [{ ...targetOverride, waitlist: [], swapped: ["xavier"] }],
+    });
+
+    const { result } = renderHook(() =>
+      useCourseSwaps(
+        [course],
+        [targetOverride],
+        setOverrides as unknown as (
+          value: CourseDateOverride[] | ((prev: CourseDateOverride[]) => CourseDateOverride[])
+        ) => void,
+        [],
+        setSwaps as unknown as (value: Swap[] | ((prev: Swap[]) => Swap[])) => void,
+        { ...baseUser, role: "admin" },
+        { nickname: baseUser.nickname },
+        fetchData,
+      ),
+    );
+
+    await act(async () => {
+      await result.current.promoteWaitlistPerson(course, "2099-06-16", "xavier");
+    });
+
+    expect(promoteWaitlistPersonApi).toHaveBeenCalledWith(1, "2099-06-16", {
+      participantId: "xavier",
+    });
+    expect(processPromotions).toHaveBeenCalledTimes(1);
   });
 });
 

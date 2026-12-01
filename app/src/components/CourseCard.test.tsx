@@ -781,9 +781,10 @@ describe("CourseCard", () => {
     fireEvent.click(button);
 
     expect(cancelSwap).toHaveBeenCalledTimes(1);
-    const [swapArg, clickedCourseId] = cancelSwap.mock.calls[0];
+    const [swapArg, clickedCourseId, clickedDateIso] = cancelSwap.mock.calls[0];
     expect(swapArg).toEqual(baseSwap);
     expect(clickedCourseId).toBe(1);
+    expect(clickedDateIso).toBe("2099-06-16");
   });
 
   it("zeigt Status-Text für eine pending Tauschanfrage an", () => {
