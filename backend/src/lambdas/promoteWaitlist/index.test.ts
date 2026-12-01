@@ -1,12 +1,28 @@
 import { mockClient } from "aws-sdk-client-mock";
 import { DynamoDBClient, GetItemCommand } from "@aws-sdk/client-dynamodb";
 import type { APIGatewayProxyEvent } from "aws-lambda";
+
+jest.mock("../processPromotions/index", () => ({
+  runWaitlistPromotionsForTenant: jest.fn(),
+}));
+
 import { handler } from "./index";
+import { runWaitlistPromotionsForTenant } from "../processPromotions/index";
 
 const dynamoMock = mockClient(DynamoDBClient);
+const runPromotionsMock = runWaitlistPromotionsForTenant as jest.MockedFunction<
+  typeof runWaitlistPromotionsForTenant
+>;
 
 beforeEach(() => {
   dynamoMock.reset();
+  runPromotionsMock.mockReset();
+  runPromotionsMock.mockResolvedValue({
+    iterations: 0,
+    promoted: 0,
+    swaps: [],
+    overrides: [],
+  });
   process.env.COURSES_TABLE = "courses";
   process.env.OVERRIDES_TABLE = "overrides";
   process.env.SWAPS_TABLE = "swaps";

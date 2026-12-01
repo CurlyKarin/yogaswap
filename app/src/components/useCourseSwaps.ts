@@ -1280,16 +1280,16 @@ export function useCourseSwaps(
         if (response.swaps) {
           setSwaps(response.swaps);
         }
-        // #459: Nach Staff-Übernahme Promotion-Pass — freier Ursprung / weitere WL nachrücken
-        // (gleiches Muster wie Gast − / cancelSwap; Fehler hier darf Promote nicht rückgängig machen).
+        // #459: Safety-net Client-Pass (Backend läuft Promote→Promotions bereits).
+        // Unvollständige 200-Antwort → immer fetchData (Bugbot-Medium aus #461).
         try {
           const promo = await processPromotions();
-          if (promo?.swaps && promo?.overrides) {
+          if (Array.isArray(promo?.swaps) && Array.isArray(promo?.overrides)) {
             setSwaps(promo.swaps);
             setOverrides((prev) =>
               mergeOverridesPreservingShortNotice(prev, promo.overrides!),
             );
-          } else if (!response.swaps) {
+          } else {
             await fetchData();
           }
         } catch (promoErr) {

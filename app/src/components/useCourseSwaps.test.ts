@@ -1360,5 +1360,52 @@ describe("useCourseSwaps", () => {
     });
     expect(processPromotions).toHaveBeenCalledTimes(1);
   });
+
+  it("promoteWaitlistPerson: unvollständige Promotions-Antwort → fetchData (#459)", async () => {
+    const setOverrides = vi.fn();
+    const setSwaps = vi.fn();
+    const fetchData = vi.fn().mockResolvedValue(undefined);
+    const targetOverride: CourseDateOverride = {
+      courseId: 1,
+      date: "2099-06-16",
+      participants: [],
+      cancelledParticipants: [],
+      swapped: [],
+      waitlist: ["xavier"],
+    };
+    (promoteWaitlistPersonApi as ReturnType<typeof vi.fn>).mockResolvedValue({
+      message: "ok",
+      swaps: [],
+      overrides: [{ ...targetOverride, waitlist: [], swapped: ["xavier"] }],
+    });
+    // „Schlechte“ 200: swaps fehlt → früher kein fetchData (Bugbot-Medium)
+    (processPromotions as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      message: "Promotions processed",
+      iterations: 0,
+      promoted: 0,
+    });
+
+    const { result } = renderHook(() =>
+      useCourseSwaps(
+        [course],
+        [targetOverride],
+        setOverrides as unknown as (
+          value: CourseDateOverride[] | ((prev: CourseDateOverride[]) => CourseDateOverride[])
+        ) => void,
+        [],
+        setSwaps as unknown as (value: Swap[] | ((prev: Swap[]) => Swap[])) => void,
+        { ...baseUser, role: "admin" },
+        { nickname: baseUser.nickname },
+        fetchData,
+      ),
+    );
+
+    await act(async () => {
+      await result.current.promoteWaitlistPerson(course, "2099-06-16", "xavier");
+    });
+
+    expect(processPromotions).toHaveBeenCalledTimes(1);
+    expect(fetchData).toHaveBeenCalled();
+  });
 });
 
