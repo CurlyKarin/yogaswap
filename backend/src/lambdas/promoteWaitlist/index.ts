@@ -313,27 +313,36 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       promotionsPromoted = promo.promoted;
     } catch (promoErr) {
       console.warn("promoteWaitlist: processPromotions after activate failed", promoErr);
-      const updatedSwapsData = await client.send(
-        new QueryCommand({
-          TableName: swapsTable,
-          KeyConditionExpression: "tenantId = :tid",
-          ExpressionAttributeValues: { ":tid": { S: tenantId } },
-          ConsistentRead: true,
-        }),
-      );
-      updatedSwaps = (updatedSwapsData.Items || [])
-        .map((item) => dynamoItemToSwap(item))
-        .filter((swap): swap is Swap => swap != null);
+      // Activate ist committed — immer 200; Re-Query nur Best Effort (Bugbot High #459).
+      try {
+        const updatedSwapsData = await client.send(
+          new QueryCommand({
+            TableName: swapsTable,
+            KeyConditionExpression: "tenantId = :tid",
+            ExpressionAttributeValues: { ":tid": { S: tenantId } },
+            ConsistentRead: true,
+          }),
+        );
+        updatedSwaps = (updatedSwapsData.Items || [])
+          .map((item) => dynamoItemToSwap(item))
+          .filter((swap): swap is Swap => swap != null);
 
-      const updatedOverridesData = await client.send(
-        new QueryCommand({
-          TableName: overridesTable,
-          KeyConditionExpression: "tenantId = :tid",
-          ExpressionAttributeValues: { ":tid": { S: tenantId } },
-          ConsistentRead: true,
-        }),
-      );
-      updatedOverrides = (updatedOverridesData.Items || []).map((item) => mapOverrideItem(item));
+        const updatedOverridesData = await client.send(
+          new QueryCommand({
+            TableName: overridesTable,
+            KeyConditionExpression: "tenantId = :tid",
+            ExpressionAttributeValues: { ":tid": { S: tenantId } },
+            ConsistentRead: true,
+          }),
+        );
+        updatedOverrides = (updatedOverridesData.Items || []).map((item) =>
+          mapOverrideItem(item),
+        );
+      } catch (reloadErr) {
+        console.warn("promoteWaitlist: post-activate reload failed", reloadErr);
+        updatedSwaps = [];
+        updatedOverrides = [];
+      }
     }
 
     return {
