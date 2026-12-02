@@ -1,0 +1,40 @@
+---
+description: TDD für Verhaltensänderungen — Red, dann Green, dann Refactor
+alwaysApply: true
+---
+
+# Test-Driven Development (TDD)
+
+Bei **Verhaltensänderungen** (API, AuthZ, Kapazität, Business-Regeln, Bugfixes mit beobachtbarem Outcome) strikt **Red → Green → Refactor**. Nicht Implementierung und Test in einem Rutsch schreiben.
+
+## Wann TDD
+
+- Neues oder geändertes Backend-/App-Verhalten mit Assertions möglich
+- Rechte, Validierung, Statuscodes, Gate-Logik, Race-/Edge-Fälle aus Tickets
+- Nutzerin sagt „TDD“ / „erst Test“ / „red-green“
+
+## Wann überspringen
+
+- Reine Docs, Typo, Kommentar, Terraform-Wiring ohne Logik
+- Rein kosmetisches UI ohne Verhaltensänderung
+- Nutzerin sagt explizit „ohne TDD“ / „direkt implementieren“
+- Bestehende Tests nur anpassen, weil Signaturen/Mocks umbenannt wurden (kein neues Verhalten)
+
+## Ablauf
+
+1. **Red:** Failing Test(s) schreiben — eine klar abgegrenzte Erwartung (z.B. 403 für Participant). Bestehende Suite-/Mock-Konventionen der Datei übernehmen.
+2. **Nachweisen:** Test ausführen; muss **fehlschlagen** (Status/Assertion, nicht Compile-/Import-Lärm). Kurz Rot bestätigen.
+3. **Green:** Minimale Implementierung, bis genau diese Tests grün sind. Keine Extra-Features „nebenbei“.
+4. **Refactor:** Duplikate/Casts aufräumen; Suite erneut grün halten.
+5. Bei mehreren Pfaden (z.B. `createX` dann `updateX`): **ein Pfad pro Zyklus** abschließen, dann den nächsten.
+
+## Qualität der Tests
+
+- Verhalten/Contract testen (Status, Error-Shape, „kein Write“), nicht private Helfer
+- Happy Path und der Ticket-relevante Negativfall; bestehende verwandte Cases mitziehen (Mocks/Env), damit die Suite nicht regressiv bricht
+- Keine flaky Timing-/Netzwerk-Abhängigkeiten; Dynamo/API wie in Nachbartests mocken
+
+## Abgrenzung
+
+- Ersetzt nicht manuelles Staging-Testen (`no-auto-commit-pr.mdc`)
+- Ersetzt nicht Pre-PR-Review (`pre-pr-review.mdc`)

@@ -17,6 +17,7 @@ beforeEach(() => {
   process.env.OVERRIDES_TABLE = 'yogaswap-backend-demo-courseOverrides-table';
   process.env.COURSES_TABLE = 'yogaswap-backend-demo-courses-table';
   delete process.env.TENANTS_TABLE;
+  delete process.env.MEMBERSHIPS_TABLE;
   jest.useRealTimers();
 });
 
@@ -179,13 +180,28 @@ describe('createOverride Lambda', () => {
   });
 
   it('should return 400 for guest-only exceed with default block (#455)', async () => {
+    process.env.MEMBERSHIPS_TABLE = 'memberships';
     const fullCourse = {
       ...mockCourseItem,
       capacity: { N: '2' },
       overbookLimit: { N: '0' },
       participants: { L: [{ S: 'A' }, { S: 'B' }] },
     };
-    dynamoMock.on(GetItemCommand).resolves({ Item: fullCourse });
+    dynamoMock.on(GetItemCommand).callsFake((input) => {
+      if (input.TableName === process.env.COURSES_TABLE) {
+        return Promise.resolve({ Item: fullCourse });
+      }
+      if (input.TableName === process.env.MEMBERSHIPS_TABLE) {
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: 'default-tenant' },
+            userId: { S: 'admin' },
+            role: { S: 'admin' },
+          },
+        });
+      }
+      return Promise.resolve({ Item: undefined });
+    });
 
     const event: Partial<APIGatewayProxyEvent> = {
       body: JSON.stringify({
@@ -196,6 +212,9 @@ describe('createOverride Lambda', () => {
         waitlist: [],
         anonymousTrialCount: 1,
       }),
+      requestContext: {
+        authorizer: { jwt: { claims: { nickname: 'admin' } } },
+      } as unknown as APIGatewayProxyEvent['requestContext'],
     };
 
     const result = await handler(event as APIGatewayProxyEvent);
@@ -206,23 +225,39 @@ describe('createOverride Lambda', () => {
 
   it('should allow guest-only exceed with confirm when studio mode is warn', async () => {
     process.env.TENANTS_TABLE = 'tenants';
+    process.env.MEMBERSHIPS_TABLE = 'memberships';
     const fullCourse = {
       ...mockCourseItem,
       capacity: { N: '2' },
       overbookLimit: { N: '0' },
       participants: { L: [{ S: 'A' }, { S: 'B' }] },
     };
-    dynamoMock
-      .on(GetItemCommand)
-      .resolvesOnce({ Item: fullCourse })
-      .resolvesOnce({
-        Item: {
-          tenantId: { S: 'default-tenant' },
-          settings: { M: { staffOverCapacityMode: { S: 'warn' } } },
-        },
-      })
-      .resolvesOnce({ Item: undefined })
-      .resolvesOnce({ Item: fullCourse });
+    dynamoMock.on(GetItemCommand).callsFake((input) => {
+      if (input.TableName === process.env.COURSES_TABLE) {
+        return Promise.resolve({ Item: fullCourse });
+      }
+      if (input.TableName === process.env.TENANTS_TABLE) {
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: 'default-tenant' },
+            settings: { M: { staffOverCapacityMode: { S: 'warn' } } },
+          },
+        });
+      }
+      if (input.TableName === process.env.MEMBERSHIPS_TABLE) {
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: 'default-tenant' },
+            userId: { S: 'admin' },
+            role: { S: 'admin' },
+          },
+        });
+      }
+      if (input.TableName === process.env.OVERRIDES_TABLE) {
+        return Promise.resolve({ Item: undefined });
+      }
+      return Promise.resolve({ Item: undefined });
+    });
     dynamoMock.on(PutItemCommand).resolves({});
 
     const event: Partial<APIGatewayProxyEvent> = {
@@ -235,11 +270,76 @@ describe('createOverride Lambda', () => {
         anonymousTrialCount: 1,
         confirmExceedMaxCapacity: true,
       }),
+      requestContext: {
+        authorizer: { jwt: { claims: { nickname: 'admin' } } },
+      } as unknown as APIGatewayProxyEvent['requestContext'],
     };
 
     const result = await handler(event as APIGatewayProxyEvent);
     expect(result.statusCode).toBe(200);
     expect(dynamoMock.commandCalls(PutItemCommand)).toHaveLength(1);
+  });
+
+  it('rejects confirmExceedMaxCapacity for participant role (#456)', async () => {
+    process.env.TENANTS_TABLE = 'tenants';
+    process.env.MEMBERSHIPS_TABLE = 'memberships';
+    const fullCourse = {
+      ...mockCourseItem,
+      capacity: { N: '2' },
+      overbookLimit: { N: '0' },
+      participants: { L: [{ S: 'A' }, { S: 'B' }] },
+    };
+    dynamoMock.on(GetItemCommand).callsFake((input) => {
+      const table = input.TableName;
+      if (table === process.env.COURSES_TABLE) {
+        return Promise.resolve({ Item: fullCourse });
+      }
+      if (table === process.env.TENANTS_TABLE) {
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: 'default-tenant' },
+            settings: { M: { staffOverCapacityMode: { S: 'warn' } } },
+          },
+        });
+      }
+      if (table === process.env.MEMBERSHIPS_TABLE) {
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: 'default-tenant' },
+            userId: { S: 'alice' },
+            role: { S: 'participant' },
+          },
+        });
+      }
+      if (table === process.env.OVERRIDES_TABLE) {
+        return Promise.resolve({ Item: undefined });
+      }
+      return Promise.resolve({ Item: undefined });
+    });
+    dynamoMock.on(PutItemCommand).resolves({});
+
+    const event: Partial<APIGatewayProxyEvent> = {
+      body: JSON.stringify({
+        courseId: 1,
+        date: '2025-10-01',
+        participants: [],
+        swapped: [],
+        waitlist: [],
+        anonymousTrialCount: 1,
+        confirmExceedMaxCapacity: true,
+      }),
+      requestContext: {
+        authorizer: {
+          jwt: { claims: { nickname: 'alice' } },
+        },
+      } as unknown as APIGatewayProxyEvent['requestContext'],
+    };
+
+    const result = await handler(event as APIGatewayProxyEvent);
+
+    expect(result.statusCode).toBe(403);
+    expect(JSON.parse(result.body).error).toMatch(/Forbidden/i);
+    expect(dynamoMock.commandCalls(PutItemCommand)).toHaveLength(0);
   });
 
   it('should allow waitlist enrollment when roster matches course participants above capacity', async () => {

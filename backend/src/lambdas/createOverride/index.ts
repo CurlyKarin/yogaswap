@@ -1,7 +1,7 @@
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { GetItemCommand, PutItemCommand } from '@aws-sdk/client-dynamodb';
-import type { CourseDateOverride } from '@yogaswap/shared';
+import type { CourseDateOverride, UserTenantMembership } from '@yogaswap/shared';
 import { getTenantContext } from '../shared/tenantContext';
 import { dynamoClient } from '../shared/dynamoClient';
 import { getDelegationErrorResponse } from '../shared/delegation';
@@ -13,6 +13,7 @@ import { resolveEffectiveTermOccupancy, resolveStemForDate, validateAnonymousTri
 import { queryCourseEnrollments } from '../shared/courseEnrollmentDynamo';
 import { loadTenantSettings } from '../shared/tenantSettingsLoader';
 import { gateStaffOccupancy } from '../shared/staffCapacityGate';
+import { canManageParticipants } from '../shared/permissions';
 import {
   validateSelfServiceOverrideTransition,
   validateShortNoticeParticipantsInvariant,
@@ -155,6 +156,33 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
     if (capacityError && !waitlistEnrollmentOnly) {
       if (!guestOnlySoftPath) {
         return { statusCode: 400, body: JSON.stringify({ error: capacityError }) };
+      }
+      // #456: Soft-Exceed nur für Staff mit canManageParticipants (wie promoteWaitlist / Gast-UI).
+      const membershipsTable = process.env.MEMBERSHIPS_TABLE;
+      if (!userId || !membershipsTable) {
+        return { statusCode: 403, body: JSON.stringify({ error: 'Forbidden' }) };
+      }
+      const membershipResp = await client.send(
+        new GetItemCommand({
+          TableName: membershipsTable,
+          Key: {
+            tenantId: { S: tenantId },
+            userId: { S: userId },
+          },
+          ConsistentRead: true,
+        }),
+      );
+      const actorRole = membershipResp.Item?.role?.S;
+      if (actorRole !== 'admin' && actorRole !== 'instructor') {
+        return { statusCode: 403, body: JSON.stringify({ error: 'Forbidden' }) };
+      }
+      const membership: UserTenantMembership = {
+        tenantId,
+        userId,
+        role: actorRole,
+      };
+      if (!canManageParticipants(membership, tenantSettings)) {
+        return { statusCode: 403, body: JSON.stringify({ error: 'Forbidden' }) };
       }
       const gate = gateStaffOccupancy({
         participantCount: effective.participants.length,

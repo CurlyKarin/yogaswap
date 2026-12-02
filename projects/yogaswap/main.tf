@@ -185,6 +185,7 @@ locals {
         module.course_enrollments_table.table_arn,
         module.tenants_table.table_arn,
         module.participants_table.table_arn,
+        module.memberships_table.table_arn,
       ]
       dynamodb_actions = ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Query"]
       tables = {
@@ -193,6 +194,7 @@ locals {
         "COURSE_ENROLLMENTS_TABLE" = module.course_enrollments_table.table_name
         "TENANTS_TABLE"            = module.tenants_table.table_name
         "PARTICIPANTS_TABLE"       = module.participants_table.table_name
+        "MEMBERSHIPS_TABLE"        = module.memberships_table.table_name
       }
       s3_actions   = []
       s3_resources = []
@@ -207,6 +209,7 @@ locals {
         module.tenants_table.table_arn,
         module.participants_table.table_arn,
         module.course_enrollments_table.table_arn,
+        module.memberships_table.table_arn,
       ]
       dynamodb_actions = ["dynamodb:UpdateItem", "dynamodb:Query", "dynamodb:GetItem"]
       tables = {
@@ -215,6 +218,7 @@ locals {
         "TENANTS_TABLE"            = module.tenants_table.table_name
         "PARTICIPANTS_TABLE"       = module.participants_table.table_name
         "COURSE_ENROLLMENTS_TABLE" = module.course_enrollments_table.table_name
+        "MEMBERSHIPS_TABLE"        = module.memberships_table.table_name
       }
       s3_actions   = []
       s3_resources = []
