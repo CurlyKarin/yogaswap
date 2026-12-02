@@ -20,6 +20,7 @@ import { queryCourseEnrollments } from "../shared/courseEnrollmentDynamo";
 import { dynamoItemToSwap } from "../shared/swapDynamo";
 import { gateStaffOccupancy } from "../shared/staffCapacityGate";
 import { activatePendingWaitlistSwap } from "../shared/waitlistPromotionActivation";
+import { runWaitlistPromotionsForTenant } from "../processPromotions/index";
 
 const client = dynamoClient;
 
@@ -298,30 +299,51 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       pendingSwaps,
     });
 
-    // Frische Daten für die App
-    const updatedSwapsData = await client.send(
-      new QueryCommand({
-        TableName: swapsTable,
-        KeyConditionExpression: "tenantId = :tid",
-        ExpressionAttributeValues: { ":tid": { S: tenantId } },
-        ConsistentRead: true,
-      }),
-    );
-    const updatedSwaps: Swap[] = (updatedSwapsData.Items || [])
-      .map((item) => dynamoItemToSwap(item))
-      .filter((swap): swap is Swap => swap != null);
+    // #459: Nach Staff-Übernahme Promotion-Pass (freier Ursprung / weitere WL).
+    // Fehler hier darf die bereits gelungene Übernahme nicht verwerfen.
+    let updatedSwaps: Swap[];
+    let updatedOverrides: CourseDateOverride[];
+    let promotionsRun = false;
+    let promotionsPromoted = 0;
+    try {
+      const promo = await runWaitlistPromotionsForTenant({ tenantId });
+      updatedSwaps = promo.swaps;
+      updatedOverrides = promo.overrides;
+      promotionsRun = true;
+      promotionsPromoted = promo.promoted;
+    } catch (promoErr) {
+      console.warn("promoteWaitlist: processPromotions after activate failed", promoErr);
+      // Activate ist committed — immer 200; Re-Query nur Best Effort (Bugbot High #459).
+      try {
+        const updatedSwapsData = await client.send(
+          new QueryCommand({
+            TableName: swapsTable,
+            KeyConditionExpression: "tenantId = :tid",
+            ExpressionAttributeValues: { ":tid": { S: tenantId } },
+            ConsistentRead: true,
+          }),
+        );
+        updatedSwaps = (updatedSwapsData.Items || [])
+          .map((item) => dynamoItemToSwap(item))
+          .filter((swap): swap is Swap => swap != null);
 
-    const updatedOverridesData = await client.send(
-      new QueryCommand({
-        TableName: overridesTable,
-        KeyConditionExpression: "tenantId = :tid",
-        ExpressionAttributeValues: { ":tid": { S: tenantId } },
-        ConsistentRead: true,
-      }),
-    );
-    const updatedOverrides: CourseDateOverride[] = (updatedOverridesData.Items || []).map((item) =>
-      mapOverrideItem(item),
-    );
+        const updatedOverridesData = await client.send(
+          new QueryCommand({
+            TableName: overridesTable,
+            KeyConditionExpression: "tenantId = :tid",
+            ExpressionAttributeValues: { ":tid": { S: tenantId } },
+            ConsistentRead: true,
+          }),
+        );
+        updatedOverrides = (updatedOverridesData.Items || []).map((item) =>
+          mapOverrideItem(item),
+        );
+      } catch (reloadErr) {
+        console.warn("promoteWaitlist: post-activate reload failed", reloadErr);
+        updatedSwaps = [];
+        updatedOverrides = [];
+      }
+    }
 
     return {
       statusCode: 200,
@@ -331,6 +353,8 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
         promotedBy: actorUserId,
         acknowledgedCutoff: inCutoff,
         exceededMaxCapacity: gate.evaluation.status === "needs_confirm",
+        promotionsRun,
+        promotionsPromoted,
         swaps: updatedSwaps,
         overrides: updatedOverrides,
       }),

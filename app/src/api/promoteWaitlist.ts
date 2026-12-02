@@ -43,6 +43,9 @@ export type PromoteWaitlistResult = {
   promotedBy?: string;
   acknowledgedCutoff?: boolean;
   exceededMaxCapacity?: boolean;
+  /** #459: Backend hat nach Activate einen Promotion-Pass versucht. */
+  promotionsRun?: boolean;
+  promotionsPromoted?: number;
   swaps: Swap[];
   overrides: CourseDateOverride[];
 };
