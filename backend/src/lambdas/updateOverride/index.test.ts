@@ -31,6 +31,8 @@ beforeEach(() => {
   dynamoMock.reset();
   process.env.OVERRIDES_TABLE = 'yogaswap-backend-demo-courseOverrides-table';
   process.env.COURSES_TABLE = 'test-courses-table';
+  delete process.env.TENANTS_TABLE;
+  delete process.env.MEMBERSHIPS_TABLE;
 });
 
 describe('updateOverride Lambda', () => {
@@ -203,27 +205,40 @@ describe('updateOverride Lambda', () => {
   });
 
   it('should return 400 when guests exceed maxCapacity with default block (#455)', async () => {
-    dynamoMock
-      .on(GetItemCommand)
-      .resolvesOnce({
-        Item: {
-          tenantId: { S: 'default-tenant' },
-          courseId: { S: '1' },
-          time: { S: '10:00' },
-          capacity: { N: '4' },
-          overbookLimit: { N: '0' },
-          participants: { L: [{ S: 'Luna' }, { S: 'Kai' }, { S: 'Mia' }, { S: 'Noa' }] },
-        },
-      })
-      .resolvesOnce({
-        Item: {
-          tenantId: { S: 'default-tenant' },
-          courseId_date: { S: '1_2025-10-01' },
-          courseId: { S: '1' },
-          date: { S: '2025-10-01' },
-          participants: { L: [{ S: 'Luna' }, { S: 'Kai' }, { S: 'Mia' }, { S: 'Noa' }] },
-        },
-      });
+    process.env.MEMBERSHIPS_TABLE = 'memberships';
+    const courseItem = {
+      tenantId: { S: 'default-tenant' },
+      courseId: { S: '1' },
+      time: { S: '10:00' },
+      capacity: { N: '4' },
+      overbookLimit: { N: '0' },
+      participants: { L: [{ S: 'Luna' }, { S: 'Kai' }, { S: 'Mia' }, { S: 'Noa' }] },
+    };
+    const overrideItem = {
+      tenantId: { S: 'default-tenant' },
+      courseId_date: { S: '1_2025-10-01' },
+      courseId: { S: '1' },
+      date: { S: '2025-10-01' },
+      participants: { L: [{ S: 'Luna' }, { S: 'Kai' }, { S: 'Mia' }, { S: 'Noa' }] },
+    };
+    dynamoMock.on(GetItemCommand).callsFake((input) => {
+      if (input.TableName === process.env.COURSES_TABLE) {
+        return Promise.resolve({ Item: courseItem });
+      }
+      if (input.TableName === process.env.OVERRIDES_TABLE) {
+        return Promise.resolve({ Item: overrideItem });
+      }
+      if (input.TableName === process.env.MEMBERSHIPS_TABLE) {
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: 'default-tenant' },
+            userId: { S: 'admin' },
+            role: { S: 'admin' },
+          },
+        });
+      }
+      return Promise.resolve({ Item: undefined });
+    });
 
     const event: APIGatewayProxyEvent = {
       pathParameters: { courseId: '1', date: '2025-10-01' },
@@ -237,7 +252,9 @@ describe('updateOverride Lambda', () => {
       multiValueQueryStringParameters: null,
       stageVariables: null,
       resource: '',
-      requestContext: {} as any,
+      requestContext: {
+        authorizer: { jwt: { claims: { nickname: 'admin' } } },
+      } as unknown as APIGatewayProxyEvent['requestContext'],
     };
 
     const result = await handler(event);
@@ -247,6 +264,78 @@ describe('updateOverride Lambda', () => {
     const body = JSON.parse(result.body);
     expect(body.code).toBe('capacity_exceeded_blocked');
     expect(body.error).toMatch(/Raumgrenze|Maximal 4|überschritten/i);
+    expect(dynamoMock.commandCalls(UpdateItemCommand)).toHaveLength(0);
+  });
+
+  it('rejects confirmExceedMaxCapacity for participant role on update (#456)', async () => {
+    process.env.TENANTS_TABLE = 'tenants';
+    process.env.MEMBERSHIPS_TABLE = 'memberships';
+    const courseItem = {
+      tenantId: { S: 'default-tenant' },
+      courseId: { S: '1' },
+      time: { S: '10:00' },
+      capacity: { N: '4' },
+      overbookLimit: { N: '0' },
+      participants: { L: [{ S: 'Luna' }, { S: 'Kai' }, { S: 'Mia' }, { S: 'Noa' }] },
+    };
+    const overrideItem = {
+      tenantId: { S: 'default-tenant' },
+      courseId_date: { S: '1_2025-10-01' },
+      courseId: { S: '1' },
+      date: { S: '2025-10-01' },
+      participants: { L: [{ S: 'Luna' }, { S: 'Kai' }, { S: 'Mia' }, { S: 'Noa' }] },
+    };
+    dynamoMock.on(GetItemCommand).callsFake((input) => {
+      if (input.TableName === process.env.COURSES_TABLE) {
+        return Promise.resolve({ Item: courseItem });
+      }
+      if (input.TableName === process.env.OVERRIDES_TABLE) {
+        return Promise.resolve({ Item: overrideItem });
+      }
+      if (input.TableName === process.env.TENANTS_TABLE) {
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: 'default-tenant' },
+            settings: { M: { staffOverCapacityMode: { S: 'warn' } } },
+          },
+        });
+      }
+      if (input.TableName === process.env.MEMBERSHIPS_TABLE) {
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: 'default-tenant' },
+            userId: { S: 'alice' },
+            role: { S: 'participant' },
+          },
+        });
+      }
+      return Promise.resolve({ Item: undefined });
+    });
+    dynamoMock.on(UpdateItemCommand).resolves({});
+
+    const event: APIGatewayProxyEvent = {
+      pathParameters: { courseId: '1', date: '2025-10-01' },
+      body: JSON.stringify({
+        anonymousTrialCount: 1,
+        confirmExceedMaxCapacity: true,
+      }),
+      headers: {},
+      multiValueHeaders: {},
+      httpMethod: 'PUT',
+      isBase64Encoded: false,
+      path: '/overrides/1/2025-10-01',
+      queryStringParameters: null,
+      multiValueQueryStringParameters: null,
+      stageVariables: null,
+      resource: '',
+      requestContext: {
+        authorizer: { jwt: { claims: { nickname: 'alice' } } },
+      } as unknown as APIGatewayProxyEvent['requestContext'],
+    };
+
+    const result = await handler(event);
+    expect(result.statusCode).toBe(403);
+    expect(JSON.parse(result.body).error).toMatch(/Forbidden/i);
     expect(dynamoMock.commandCalls(UpdateItemCommand)).toHaveLength(0);
   });
 

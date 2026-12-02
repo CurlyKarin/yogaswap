@@ -22,9 +22,10 @@ import {
   shouldNotifyInstructorsForTermParticipation,
   validateAnonymousTrialCount,
 } from '@yogaswap/shared';
-import type { TenantSettings } from '@yogaswap/shared';
+import type { TenantSettings, UserTenantMembership } from '@yogaswap/shared';
 import { queryCourseEnrollments } from '../shared/courseEnrollmentDynamo';
 import { gateStaffOccupancy } from '../shared/staffCapacityGate';
+import { canManageParticipants } from '../shared/permissions';
 import { resolveSelfServiceAbsenceKind } from '../shared/notifications/resolveSelfServiceAbsenceKind';
 import { detectInstructorTermParticipationEvents } from '../shared/notifications/detectInstructorTermParticipationEvents';
 import {
@@ -269,6 +270,33 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
           if (isGuestIncrease) {
             if (!tenantSettings && tenantsTable) {
               tenantSettings = await loadTenantSettings(client, tenantsTable, tenantId);
+            }
+            // #456: Soft-Exceed nur für Staff mit canManageParticipants.
+            const membershipsTable = process.env.MEMBERSHIPS_TABLE;
+            if (!userId || !membershipsTable) {
+              return { statusCode: 403, body: JSON.stringify({ error: 'Forbidden' }) };
+            }
+            const membershipResp = await client.send(
+              new GetItemCommand({
+                TableName: membershipsTable,
+                Key: {
+                  tenantId: { S: tenantId },
+                  userId: { S: userId },
+                },
+                ConsistentRead: true,
+              }),
+            );
+            const actorRole = membershipResp.Item?.role?.S;
+            if (actorRole !== 'admin' && actorRole !== 'instructor') {
+              return { statusCode: 403, body: JSON.stringify({ error: 'Forbidden' }) };
+            }
+            const membership: UserTenantMembership = {
+              tenantId,
+              userId,
+              role: actorRole,
+            };
+            if (!canManageParticipants(membership, tenantSettings)) {
+              return { statusCode: 403, body: JSON.stringify({ error: 'Forbidden' }) };
             }
             const gate = gateStaffOccupancy({
               participantCount: effective.participants.length,
