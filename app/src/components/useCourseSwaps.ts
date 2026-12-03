@@ -83,7 +83,8 @@ function findOverrideIndex(
   courseId: number,
   dateIso: string,
 ): number {
-  return list.findIndex((o) => o.courseId === courseId && o.date === dateIso);
+  // sameInstant / overrideMatchesCourseDate — nicht striktes date === (#462)
+  return list.findIndex((o) => overrideMatchesCourseDate(o, courseId, dateIso));
 }
 
 function upsertCourseDateOverride(
@@ -171,7 +172,9 @@ function mergeOverridesPreservingShortNotice(
   next: CourseDateOverride[],
 ): CourseDateOverride[] {
   return next.map((o) => {
-    const prior = prev.find((p) => p.courseId === o.courseId && p.date === o.date);
+    const prior = prev.find(
+      (p) => p.courseId === o.courseId && sameInstant(p.date, o.date),
+    );
     if (
       prior?.shortNoticeCancellations?.length &&
       !o.shortNoticeCancellations?.length
@@ -866,6 +869,11 @@ export function useCourseSwaps(
             if (cleansTarget) {
               if (s.status === "active") {
                 newO.swapped = (newO.swapped ?? []).filter((u) => u.toLowerCase() !== userLower);
+                // Full-Cancel: hängendes SN mitentfernen, sonst bleibt Platz „belegt“ (#462)
+                newO.shortNoticeCancellations = removeUserCaseInsensitive(
+                  newO.shortNoticeCancellations ?? [],
+                  s.participantId,
+                );
                 if (Array.isArray(newO.cancelledParticipants)) {
                   newO.participants = [];
                 } else {

@@ -23,8 +23,9 @@
 
 ## UI (Kurskachel)
 
-- SN: Chip in der **Teilnehmerliste** mit `short-notice` (blass rot + durchgestrichen; eigen = kräftig rot).
+- SN: Chip in der **Teilnehmerliste** mit `short-notice` (blass rot + durchgestrichen; eigen = kräftig rot). Aria-Label: „kurzfristig abgesagt, Platz bleibt belegt“ — bewusst anders als RC („rechtzeitig abgesagt“ / Zeile **Abgesagt**).
 - Nicht in der Zeile „Abgesagt“ (nur RC).
+- Im Cutoff am Ziel: Aktion „kurzfristig absagen“ setzt SN (Platz bleibt); erneutes Tippen nimmt SN zurück. Außerhalb Cutoff: Full-Cancel entfernt Person aus `swapped` **und** aus `shortNoticeCancellations` (#462), damit kein hängendes SN den Slot blockiert.
 
 ## SN-Rücknahme (Produktentscheidung)
 
