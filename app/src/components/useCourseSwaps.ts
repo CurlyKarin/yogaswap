@@ -83,7 +83,8 @@ function findOverrideIndex(
   courseId: number,
   dateIso: string,
 ): number {
-  return list.findIndex((o) => o.courseId === courseId && o.date === dateIso);
+  // sameInstant / overrideMatchesCourseDate — nicht striktes date === (#462)
+  return list.findIndex((o) => overrideMatchesCourseDate(o, courseId, dateIso));
 }
 
 function upsertCourseDateOverride(
@@ -171,7 +172,9 @@ function mergeOverridesPreservingShortNotice(
   next: CourseDateOverride[],
 ): CourseDateOverride[] {
   return next.map((o) => {
-    const prior = prev.find((p) => p.courseId === o.courseId && p.date === o.date);
+    const prior = prev.find(
+      (p) => p.courseId === o.courseId && sameInstant(p.date, o.date),
+    );
     if (
       prior?.shortNoticeCancellations?.length &&
       !o.shortNoticeCancellations?.length
@@ -292,7 +295,7 @@ export function useCourseSwaps(
         (s) =>
           matchesNamedParticipant(s.participantId, userName) &&
           s.fromCourseId === fromCourseId &&
-          s.fromDate === fromDateIso,
+          sameInstant(s.fromDate, fromDateIso),
       );
       if (originSwaps.length === 0) return;
 
@@ -304,9 +307,9 @@ export function useCourseSwaps(
               (o) =>
                 sameParticipantRef(o.participantId, s.participantId) &&
                 o.fromCourseId === s.fromCourseId &&
-                o.fromDate === s.fromDate &&
+                sameInstant(o.fromDate, s.fromDate) &&
                 o.toCourseId === s.toCourseId &&
-                o.toDate === s.toDate,
+                sameInstant(o.toDate, s.toDate),
             ),
         ),
       );
@@ -316,7 +319,7 @@ export function useCourseSwaps(
           const next = { ...o };
           const before = { ...o };
           for (const swap of originSwaps) {
-            if (o.courseId === swap.fromCourseId && o.date === swap.fromDate) {
+            if (overrideMatchesCourseDate(o, swap.fromCourseId, swap.fromDate)) {
               if (swap.status === "active") {
                 next.swapped = (next.swapped ?? []).filter((u) => !matchesNamedParticipant(swap.participantId, u));
                 next.participants = next.participants.filter((p) => !matchesNamedParticipant(swap.participantId, p));
@@ -324,10 +327,17 @@ export function useCourseSwaps(
                 next.waitlist = (next.waitlist ?? []).filter((u) => !matchesNamedParticipant(swap.participantId, u));
               }
             }
-            if (o.courseId === swap.toCourseId && o.date === swap.toDate) {
+            if (overrideMatchesCourseDate(o, swap.toCourseId, swap.toDate)) {
               if (swap.status === "active") {
                 next.participants = next.participants.filter((p) => !matchesNamedParticipant(swap.participantId, p));
                 next.swapped = (next.swapped ?? []).filter((u) => !matchesNamedParticipant(swap.participantId, u));
+                // #462: hängendes SN am Ziel mitentfernen
+                if (swap.participantId) {
+                  next.shortNoticeCancellations = removeUserCaseInsensitive(
+                    next.shortNoticeCancellations ?? [],
+                    swap.participantId,
+                  );
+                }
               } else {
                 next.waitlist = (next.waitlist ?? []).filter((u) => !matchesNamedParticipant(swap.participantId, u));
               }
@@ -336,12 +346,15 @@ export function useCourseSwaps(
           if (
             JSON.stringify(before.participants) !== JSON.stringify(next.participants) ||
             JSON.stringify(before.swapped) !== JSON.stringify(next.swapped) ||
-            JSON.stringify(before.waitlist) !== JSON.stringify(next.waitlist)
+            JSON.stringify(before.waitlist) !== JSON.stringify(next.waitlist) ||
+            JSON.stringify(before.shortNoticeCancellations ?? []) !==
+              JSON.stringify(next.shortNoticeCancellations ?? [])
           ) {
             updateOverride(o.courseId, o.date, {
               participants: next.participants,
               swapped: next.swapped,
               waitlist: next.waitlist,
+              shortNoticeCancellations: next.shortNoticeCancellations ?? [],
             });
           }
           return next;
@@ -354,24 +367,11 @@ export function useCourseSwaps(
   const onToggleAbsence = useCallback(
     async (course: Course, dateIso: string, userName: string) => {
       try {
-      const hasActiveSwapFromOrigin = swaps.some(
-        (s: Swap) =>
-          matchesNamedParticipant(s.participantId, userName) &&
-          s.fromCourseId === course.id &&
-          s.fromDate === dateIso &&
-          s.status === "active",
-      );
-
-      if (hasActiveSwapFromOrigin) {
-        alert("Absagen nicht möglich, solange ein aktiver Tausch vom Ursprungstermin besteht.");
-        return false;
-      }
-
       const cutoffMinutes = resolveCancellationSwapCutoffMinutes(tenantSettings);
       const inCutoff = isWithinCancellationSwapCutoff(dateIso, course.time, cutoffMinutes);
 
-      const existingOverride = filteredOverrides.find(
-        (o) => o.courseId === course.id && o.date === dateIso,
+      const existingOverride = filteredOverrides.find((o) =>
+        overrideMatchesCourseDate(o, course.id, dateIso),
       );
       const isSn = isShortNoticeCancelled(existingOverride, userName);
       const effectiveParticipants = resolveEffectiveTermOccupancy(
@@ -381,6 +381,20 @@ export function useCourseSwaps(
         dateIso,
       ).participants;
       const isIn = includesUserCaseInsensitive(effectiveParticipants, userName);
+
+      // Absage (nicht RC-Rücknahme) blockieren, solange aktiver Tausch vom Ursprung läuft.
+      // RC-Rücknahme darf aktive zukünftige Swaps mit Warnung aufheben (docs/short-notice-cancellation.md).
+      const hasActiveSwapFromOrigin = swaps.some(
+        (s: Swap) =>
+          matchesNamedParticipant(s.participantId, userName) &&
+          s.fromCourseId === course.id &&
+          sameInstant(s.fromDate, dateIso) &&
+          s.status === "active",
+      );
+      if (hasActiveSwapFromOrigin && (isIn || isSn)) {
+        alert("Absagen nicht möglich, solange ein aktiver Tausch vom Ursprungstermin besteht.");
+        return false;
+      }
 
       if (isIn && !isSn && !inCutoff) {
         const waitlist = getEffectiveWaitlist(course, filteredOverrides, dateIso);
@@ -397,7 +411,7 @@ export function useCourseSwaps(
         (s) =>
           matchesNamedParticipant(s.participantId, userName) &&
           s.fromCourseId === course.id &&
-          s.fromDate === dateIso,
+          sameInstant(s.fromDate, dateIso),
       );
       const pendingCount = originSwaps.filter((s) => s.status === "pending").length;
       const activeFutureCount = originSwaps.filter(
@@ -866,6 +880,11 @@ export function useCourseSwaps(
             if (cleansTarget) {
               if (s.status === "active") {
                 newO.swapped = (newO.swapped ?? []).filter((u) => u.toLowerCase() !== userLower);
+                // Full-Cancel: hängendes SN mitentfernen, sonst bleibt Platz „belegt“ (#462)
+                newO.shortNoticeCancellations = removeUserCaseInsensitive(
+                  newO.shortNoticeCancellations ?? [],
+                  s.participantId,
+                );
                 if (Array.isArray(newO.cancelledParticipants)) {
                   newO.participants = [];
                 } else {

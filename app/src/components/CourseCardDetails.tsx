@@ -344,6 +344,7 @@ export default function CourseCardDetails({
                     }`}
                     key={name}
                     aria-label={chipLabel}
+                    title={isSn ? "Kurzfristig abgesagt — Platz bleibt belegt" : undefined}
                   >
                     {displayName}
                   </li>
