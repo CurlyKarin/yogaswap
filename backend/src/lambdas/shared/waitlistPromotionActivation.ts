@@ -199,12 +199,13 @@ export async function activatePendingWaitlistSwap(params: {
     : targetResolved.swapped;
   const newSwapped = addUserUniqueCaseInsensitive(writeSwappedBase, promotedSwapUser);
   const newWaitlist = removeUserCaseInsensitive(storedWaitlist, promotedSwapUser);
+  const storedCancelled = targetOverride.cancelledParticipants ?? [];
   const newCancelled = Array.isArray(targetOverride.cancelledParticipants)
-    ? (targetOverride.cancelledParticipants ?? [])
+    ? storedCancelled
     : targetResolved.cancelledParticipants;
   const expectedGuests = targetOverride.anonymousTrialCount ?? 0;
 
-  // #457: Swap-Activate + Ziel-Override atomar; Conditions gegen Doppel-Promote / parallele Gast±.
+  // #457: Swap-Activate + Ziel-Override atomar; Conditions gegen Doppel-Promote / parallele Gast± / Absage.
   try {
     await client.send(
       new TransactWriteItemsCommand({
@@ -242,7 +243,7 @@ export async function activatePendingWaitlistSwap(params: {
               UpdateExpression:
                 "SET #participants = :participants, #cancelledParticipants = :cancelledParticipants, #swapped = :swapped, #waitlist = :waitlist",
               ConditionExpression:
-                "((:wlSize = :zero AND attribute_not_exists(#waitlist)) OR size(#waitlist) = :wlSize) AND ((:swSize = :zero AND attribute_not_exists(#swapped)) OR size(#swapped) = :swSize) AND ((:guestN = :zero AND attribute_not_exists(#guests)) OR #guests = :guestN)",
+                "((:wlSize = :zero AND attribute_not_exists(#waitlist)) OR size(#waitlist) = :wlSize) AND ((:swSize = :zero AND attribute_not_exists(#swapped)) OR size(#swapped) = :swSize) AND ((:cancelSize = :zero AND attribute_not_exists(#cancelledParticipants)) OR size(#cancelledParticipants) = :cancelSize) AND ((:guestN = :zero AND attribute_not_exists(#guests)) OR #guests = :guestN)",
               ExpressionAttributeNames: {
                 "#participants": "participants",
                 "#cancelledParticipants": "cancelledParticipants",
@@ -259,6 +260,7 @@ export async function activatePendingWaitlistSwap(params: {
                 ":waitlist": { L: newWaitlist.map((w) => ({ S: w })) },
                 ":wlSize": { N: String(storedWaitlist.length) },
                 ":swSize": { N: String(storedSwapped.length) },
+                ":cancelSize": { N: String(storedCancelled.length) },
                 ":guestN": { N: String(expectedGuests) },
                 ":zero": { N: "0" },
               },

@@ -410,7 +410,7 @@ locals {
         module.tenants_table.table_arn,
         module.course_enrollments_table.table_arn,
       ]
-      dynamodb_actions = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Query"]
+      dynamodb_actions = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Query", "dynamodb:TransactWriteItems"]
       tables = {
         "COURSES_TABLE"            = module.courses_table.table_name
         "MEMBERSHIPS_TABLE"        = module.memberships_table.table_name
