@@ -1,6 +1,7 @@
 import {
   DeleteItemCommand,
   PutItemCommand,
+  TransactWriteItemsCommand,
   UpdateItemCommand,
   type DynamoDBClient,
 } from "@aws-sdk/client-dynamodb";
@@ -19,6 +20,18 @@ import {
 import { resolveParticipantRefAliases } from "./participantResolver";
 import { notifyWaitlistPromotion } from "./notifications/waitlistPromotionNotification";
 import { resolveAppBaseUrlForTenant } from "./appBaseUrl";
+import { isTransactionConflict } from "./ringSwapExecutionDynamo";
+
+export { isTransactionConflict };
+
+export class WaitlistPromotionConflictError extends Error {
+  readonly code = "promote_conflict" as const;
+
+  constructor(message = "Wartelisten-Übernahme kollidierte mit einer parallelen Änderung.") {
+    super(message);
+    this.name = "WaitlistPromotionConflictError";
+  }
+}
 
 function normalized(value: string | undefined): string {
   return (value ?? "").trim().toLowerCase();
@@ -166,27 +179,11 @@ export async function activatePendingWaitlistSwap(params: {
 
   const swapId = `${correspondingSwap.fromDate}_${correspondingSwap.fromCourseId}_${correspondingSwap.toDate}_${correspondingSwap.toCourseId}`;
   const user_swapId = `${promotedSwapUser}#${swapId}`;
-  await client.send(
-    new UpdateItemCommand({
-      TableName: process.env.SWAPS_TABLE,
-      Key: {
-        tenantId: { S: tenantId },
-        user_swapId: { S: user_swapId },
-      },
-      UpdateExpression:
-        "SET #status = :status, fromDate_fromCourseId_status = :fromStatus, toDate_toCourseId_status = :toStatus",
-      ExpressionAttributeNames: { "#status": "status" },
-      ExpressionAttributeValues: {
-        ":status": { S: "active" },
-        ":fromStatus": {
-          S: `${correspondingSwap.fromDate}_${correspondingSwap.fromCourseId}_active`,
-        },
-        ":toStatus": {
-          S: `${correspondingSwap.toDate}_${correspondingSwap.toCourseId}_active`,
-        },
-      },
-    }),
-  );
+  const swapsTable = process.env.SWAPS_TABLE;
+  const overridesTable = process.env.OVERRIDES_TABLE;
+  if (!swapsTable || !overridesTable) {
+    throw new Error("SWAPS_TABLE and OVERRIDES_TABLE are required for waitlist promotion");
+  }
 
   const targetResolved = resolveEffectiveTermOccupancy(
     targetCourse,
@@ -194,22 +191,90 @@ export async function activatePendingWaitlistSwap(params: {
     allEnrollments,
     targetOverride.date,
   );
-  const newSwapped = addUserUniqueCaseInsensitive(
-    Array.isArray(targetOverride.cancelledParticipants)
-      ? (targetOverride.swapped ?? [])
-      : targetResolved.swapped,
-    promotedSwapUser,
-  );
-  const newWaitlist = removeUserCaseInsensitive(targetOverride.waitlist ?? [], promotedSwapUser);
+  // Optimistic-Lock auf gespeicherten Listen (nicht resolved Occupancy).
+  const storedSwapped = targetOverride.swapped ?? [];
+  const storedWaitlist = targetOverride.waitlist ?? [];
+  const writeSwappedBase = Array.isArray(targetOverride.cancelledParticipants)
+    ? storedSwapped
+    : targetResolved.swapped;
+  const newSwapped = addUserUniqueCaseInsensitive(writeSwappedBase, promotedSwapUser);
+  const newWaitlist = removeUserCaseInsensitive(storedWaitlist, promotedSwapUser);
+  const storedCancelled = targetOverride.cancelledParticipants ?? [];
   const newCancelled = Array.isArray(targetOverride.cancelledParticipants)
-    ? (targetOverride.cancelledParticipants ?? [])
+    ? storedCancelled
     : targetResolved.cancelledParticipants;
-  await updateOverrideHelper(client, tenantId, targetOverride.courseId, targetOverride.date, {
-    participants: [],
-    cancelledParticipants: newCancelled,
-    swapped: newSwapped,
-    waitlist: newWaitlist,
-  });
+  const expectedGuests = targetOverride.anonymousTrialCount ?? 0;
+
+  // #457: Swap-Activate + Ziel-Override atomar; Conditions gegen Doppel-Promote / parallele Gast± / Absage.
+  try {
+    await client.send(
+      new TransactWriteItemsCommand({
+        TransactItems: [
+          {
+            Update: {
+              TableName: swapsTable,
+              Key: {
+                tenantId: { S: tenantId },
+                user_swapId: { S: user_swapId },
+              },
+              UpdateExpression:
+                "SET #status = :active, fromDate_fromCourseId_status = :fromStatus, toDate_toCourseId_status = :toStatus",
+              ConditionExpression: "#status = :pending",
+              ExpressionAttributeNames: { "#status": "status" },
+              ExpressionAttributeValues: {
+                ":active": { S: "active" },
+                ":pending": { S: "pending" },
+                ":fromStatus": {
+                  S: `${correspondingSwap.fromDate}_${correspondingSwap.fromCourseId}_active`,
+                },
+                ":toStatus": {
+                  S: `${correspondingSwap.toDate}_${correspondingSwap.toCourseId}_active`,
+                },
+              },
+            },
+          },
+          {
+            Update: {
+              TableName: overridesTable,
+              Key: {
+                tenantId: { S: tenantId },
+                courseId_date: { S: `${targetOverride.courseId}_${targetOverride.date}` },
+              },
+              UpdateExpression:
+                "SET #participants = :participants, #cancelledParticipants = :cancelledParticipants, #swapped = :swapped, #waitlist = :waitlist",
+              ConditionExpression:
+                "((:wlSize = :zero AND attribute_not_exists(#waitlist)) OR size(#waitlist) = :wlSize) AND ((:swSize = :zero AND attribute_not_exists(#swapped)) OR size(#swapped) = :swSize) AND ((:cancelSize = :zero AND attribute_not_exists(#cancelledParticipants)) OR size(#cancelledParticipants) = :cancelSize) AND ((:guestN = :zero AND attribute_not_exists(#guests)) OR #guests = :guestN)",
+              ExpressionAttributeNames: {
+                "#participants": "participants",
+                "#cancelledParticipants": "cancelledParticipants",
+                "#swapped": "swapped",
+                "#waitlist": "waitlist",
+                "#guests": "anonymousTrialCount",
+              },
+              ExpressionAttributeValues: {
+                ":participants": { L: [] },
+                ":cancelledParticipants": {
+                  L: newCancelled.map((p) => ({ S: p })),
+                },
+                ":swapped": { L: newSwapped.map((s) => ({ S: s })) },
+                ":waitlist": { L: newWaitlist.map((w) => ({ S: w })) },
+                ":wlSize": { N: String(storedWaitlist.length) },
+                ":swSize": { N: String(storedSwapped.length) },
+                ":cancelSize": { N: String(storedCancelled.length) },
+                ":guestN": { N: String(expectedGuests) },
+                ":zero": { N: "0" },
+              },
+            },
+          },
+        ],
+      }),
+    );
+  } catch (err) {
+    if (isTransactionConflict(err)) {
+      throw new WaitlistPromotionConflictError();
+    }
+    throw err;
+  }
 
   const originOverride = allOverrides.find(
     (o) =>

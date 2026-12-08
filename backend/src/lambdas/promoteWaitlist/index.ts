@@ -19,7 +19,10 @@ import { courseCapacityFromDynamoItem } from "../shared/courseCapacityDynamo";
 import { queryCourseEnrollments } from "../shared/courseEnrollmentDynamo";
 import { dynamoItemToSwap } from "../shared/swapDynamo";
 import { gateStaffOccupancy } from "../shared/staffCapacityGate";
-import { activatePendingWaitlistSwap } from "../shared/waitlistPromotionActivation";
+import {
+  activatePendingWaitlistSwap,
+  WaitlistPromotionConflictError,
+} from "../shared/waitlistPromotionActivation";
 import { runWaitlistPromotionsForTenant } from "../processPromotions/index";
 
 const client = dynamoClient;
@@ -286,18 +289,31 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       mapOverrideItem(item),
     );
 
-    await activatePendingWaitlistSwap({
-      client,
-      tenantId,
-      actorUserId,
-      correspondingSwap,
-      targetOverride,
-      targetCourse,
-      allOverrides,
-      courses,
-      allEnrollments,
-      pendingSwaps,
-    });
+    try {
+      await activatePendingWaitlistSwap({
+        client,
+        tenantId,
+        actorUserId,
+        correspondingSwap,
+        targetOverride,
+        targetCourse,
+        allOverrides,
+        courses,
+        allEnrollments,
+        pendingSwaps,
+      });
+    } catch (activateErr) {
+      if (activateErr instanceof WaitlistPromotionConflictError) {
+        return {
+          statusCode: 409,
+          body: JSON.stringify({
+            error: activateErr.message,
+            code: "promote_conflict",
+          }),
+        };
+      }
+      throw activateErr;
+    }
 
     // #459: Nach Staff-Übernahme Promotion-Pass (freier Ursprung / weitere WL).
     // Fehler hier darf die bereits gelungene Übernahme nicht verwerfen.
@@ -345,6 +361,9 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       }
     }
 
+    // Nach Confirm bleibt evaluation.status "needs_confirm"; Flag = Soft-Exceed genutzt.
+    const exceededMaxCapacity = gate.evaluation.status === "needs_confirm";
+
     return {
       statusCode: 200,
       body: JSON.stringify({
@@ -352,7 +371,7 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
         promotedParticipantId: correspondingSwap.participantId,
         promotedBy: actorUserId,
         acknowledgedCutoff: inCutoff,
-        exceededMaxCapacity: gate.evaluation.status === "needs_confirm",
+        exceededMaxCapacity,
         promotionsRun,
         promotionsPromoted,
         swaps: updatedSwaps,
