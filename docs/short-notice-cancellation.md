@@ -37,7 +37,7 @@
 
 ## RC-Rücknahme (rechtzeitig abgesagt)
 
-RC-Rücknahme ist möglich (auch im Cutoff), wenn danach noch Platz bis `maxCapacity` frei ist. Vor dem Ausführen erscheint ein Bestätigungsdialog.
+RC-Rücknahme ist möglich (auch im Cutoff), wenn danach noch Platz bis `maxCapacity` frei ist. Die Cutoff-Prüfung lässt diese Rücknahme zu. Liegt die Belegung danach über `maxCapacity`, blockt `updateOverride`. Vor dem Ausführen erscheint ein Bestätigungsdialog.
 
 | Szenario | Verhalten |
 |--------|-----------|

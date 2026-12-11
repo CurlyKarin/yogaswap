@@ -132,6 +132,16 @@ export function validateSelfServiceOverrideTransition(input: {
   }
 
   if (!wasParticipant && isParticipant && !wasSn && inCutoff) {
+    const beforeCancelled = beforeEffective.cancelledParticipants.length
+      ? beforeEffective.cancelledParticipants
+      : (before?.cancelledParticipants ?? []);
+    const wasRc = includesUserCaseInsensitive(beforeCancelled, actor);
+    const stillRc = includesUserCaseInsensitive(afterEffective.cancelledParticipants, actor);
+    // RC-Rücknahme im Cutoff ist erlaubt. Ob Platz bis maxCapacity frei ist,
+    // prüft die Kapazitätsgrenze in updateOverride.
+    if (wasRc && !stillRc) {
+      return null;
+    }
     return "Absage kann in diesem Zeitfenster nicht zurückgenommen werden.";
   }
 
