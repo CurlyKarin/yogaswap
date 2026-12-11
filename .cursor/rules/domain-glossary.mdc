@@ -1,0 +1,36 @@
+---
+description: YogaSwap-Domain kurz — Absage, Kapazität, Umgebungen
+alwaysApply: true
+---
+
+# Domain-Kurzmap
+
+Ausführlich: `docs/short-notice-cancellation.md`, `docs/guest-seats.md`, `docs/course-overbooking.md`, `docs/email-notifications.md`.
+
+## Absage / Tausch
+
+| Kürzel | Bedeutung |
+|--------|-----------|
+| **RC** | Rechtzeitige Absage — raus aus der Belegung (`cancelledParticipants`) |
+| **Rückkehr-Anfrage** | RC ohne Platz bis `maxCapacity`: bleibt abgesagt und steht vorn auf `waitlist` (#453) |
+| **SN** | Short notice (im Cutoff) — bleibt belegt (`shortNoticeCancellations`) |
+| **Cutoff** | `cancellationSwapCutoffMinutesBeforeStart` vor Kursbeginn |
+| **Pending / active** | Tauschanfrage bzw. ausgeführter Tausch |
+
+## Kapazität
+
+| Begriff | Bedeutung |
+|---------|-----------|
+| **capacity** | Reguläre Plätze (WL rückt nur darunter nach) |
+| **maxCapacity** | `capacity + overbookLimit` (Raumgrenze) |
+| **Gast** | `anonymousTrialCount` — Platz ohne Named User / kein WL |
+| **Soft-Exceed** | Staff über `maxCapacity` bei Mode `warn` + `confirmExceedMaxCapacity` (nur Staff, #456); Default Mode **`block`** (#455) |
+| **Staff-WL-Promote** | Gezielte Übernahme von der Warteliste (#427) |
+
+## Umgebungen
+
+| Env | URL / Hinweis |
+|-----|----------------|
+| Staging | `https://staging.yogaswap.de` · Tenant oft `default-tenant` |
+| Demo | `https://demo.yogaswap.de` |
+| Deploy Staging | Auto nach Merge `main` · `docs/github-actions-deploy.md` |

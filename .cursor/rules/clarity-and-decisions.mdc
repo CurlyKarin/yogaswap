@@ -1,0 +1,45 @@
+---
+description: Status, Lücken und Entscheidungen klar trennen — Nutzerin nicht mit Faktenlisten allein lassen
+alwaysApply: true
+---
+
+# Klarheit und Entscheidungen
+
+Die Nutzerin soll jederzeit erkennen: Ist das **erledigt**, **noch offen**, oder **braucht es ihre Entscheidung**?
+
+## Pflicht-Trennung in Antworten
+
+Status und nächste Schritte nicht in einer undifferenzierten Aufzählung vermischen. Stattdessen klar kennzeichnen:
+
+| Kennzeichnung | Bedeutung |
+|---------------|-----------|
+| **Ist / erledigt** | Bereits so im Code, Issue oder Deploy — kein Handlungsbedarf |
+| **Offen / fehlt noch** | Noch nicht umgesetzt oder unklar im Repo — Arbeit oder Klärung nötig |
+| **Entscheidung nötig** | Produkt-/Scope-Wahl; Agent wartet auf Antwort, bevor er weitermacht |
+| **Vorschlag** | Empfehlung des Agents; gilt erst nach Zustimmung oder „mach so“ |
+
+## Nach Entscheidungen fragen
+
+- Bei mehreren validen Wegen (Atomizität, UX-Default, Scope-Schnitt, Low fixen vs. später): **kurze Frage**, Optionen A/B/(C), ggf. Empfehlung in einem Satz
+- Nicht stillschweigend den „größeren“ Weg einbauen
+- Nicht nur Fakten listen und erwarten, dass die Nutzerin errät, was zu tun ist
+
+## Best Practice
+
+Die Nutzerin legt Wert auf **Best Practices** (Produkt, UX, Security, Architektur, Git/PR).
+
+- Bei Design-/Scope-Fragen aktiv **kurze Best-Practice-Einordnung** anbieten (was üblich ist, Trade-off in einem Satz)
+- Als **Vorschlag** kennzeichnen; nicht als stillschweigende Vorgabe umsetzen
+- YogaSwap-Kontext beachten (Studio-Software, Pilot, bestehende Patterns) — kein Blind-Enterprise-Overkill
+
+## Beispiele
+
+- ✅ „**Entscheidung nötig:** Soft-Exceed AuthZ nur `createOverride` oder auch `updateOverride` in diesem Ticket? Empfehlung: beides.“
+- ✅ „**Ist:** Default `block` (#455). **Offen:** Race Promote+Gast (#457) — als Nächstes?“
+- ✅ „**Vorschlag (Best Practice):** Confirm beim Anfragen + Banner aus pending Swaps; volles Inbox-Epic erst später.“
+- ❌ Lange Bullet-Liste ohne Label, gemischt aus Ist-Zustand, Ideen und TODOs
+
+## Ton
+
+- Knapp, auf Deutsch (`language-and-style.mdc`)
+- Eine klare Frage bevorzugt mehrere versteckte Annahmen
