@@ -10,6 +10,10 @@ import {
   type ParticipantActor,
 } from "shared/participantActor";
 import {
+  isCancellationReturnRequest,
+  placeCancellationReturnRequest,
+} from "shared/cancellationReturnRequest";
+import {
   addUserUniqueCaseInsensitive,
   canCancelSwap,
   canCreateSwapFromOrigin,
@@ -421,28 +425,6 @@ export function useCourseSwaps(
         (s) => s.status === "active" && new Date(s.toDate) < new Date(),
       ).length;
 
-      if (!isIn && !isSn) {
-        if (activePastCount > 0) {
-          alert("Diese Absage kann nicht mehr zurückgenommen werden, weil ein aktiver Tausch in der Vergangenheit liegt.");
-          return false;
-        }
-        const warningParts: string[] = [
-          "Absage zurücknehmen und wieder am Termin teilnehmen?",
-          "Der Anspruch auf Ersatztermin erlischt.",
-        ];
-        if (pendingCount > 0) {
-          warningParts.push(`Offene Tauschanfragen (${pendingCount}) werden gelöscht.`);
-        }
-        if (activeFutureCount > 0) {
-          warningParts.push(`Aktive zukünftige Tauschvorgänge (${activeFutureCount}) werden aufgehoben.`);
-        }
-        const proceed = confirm(warningParts.join(" "));
-        if (!proceed) return false;
-        if (originSwaps.length > 0) {
-          await cleanupAllSwapsFromOrigin(course.id, dateIso, userName);
-        }
-      }
-
       const existingIndex = findOverrideIndex(filteredOverrides, course.id, dateIso);
       const baseOverride = toDeltaOverrideBase(
         course,
@@ -455,9 +437,62 @@ export function useCourseSwaps(
       let nextCancelled = [...(baseOverride.cancelledParticipants ?? [])];
       let nextSwapped = [...(baseOverride.swapped ?? [])];
       let nextShortNotice = [...(baseOverride.shortNoticeCancellations ?? [])];
+      let nextWaitlist = [...(baseOverride.waitlist ?? [])];
       const onStem = isOnStemForDate(course, enrollments, dateIso, actor);
+      let returnRequested = false;
 
-      if (isSn) {
+      if (!isIn && !isSn) {
+        if (activePastCount > 0) {
+          alert("Diese Absage kann nicht mehr zurückgenommen werden, weil ein aktiver Tausch in der Vergangenheit liegt.");
+          return false;
+        }
+        const previewCancelled = withoutRegularCancellation(nextCancelled, userName);
+        const previewSwapped = onStem
+          ? nextSwapped
+          : addUserUniqueCaseInsensitive(nextSwapped, userName);
+        const preview = resolveEffectiveTermOccupancy(
+          course,
+          {
+            ...baseOverride,
+            cancelledParticipants: previewCancelled,
+            swapped: previewSwapped,
+          },
+          enrollments,
+          dateIso,
+        );
+        if (preview.participants.length > maxCapacity) {
+          // #453: kein Platz bis Raumgrenze → RC bleibt, Anfrage vorn auf der Warteliste.
+          if (isCancellationReturnRequest(userName, nextCancelled, nextWaitlist)) {
+            alert("Du stehst schon mit einer Anfrage auf Rücknahme auf der Warteliste.");
+            return false;
+          }
+          const proceed = confirm(
+            "Kein freier Platz bis zur Raumgrenze. Anfrage auf Rücknahme stellen? Du bleibst abgesagt und stehst auf der Warteliste vor normalen Tauschanfragen. Offene Tauschanfragen bleiben, bis du wieder übernommen wirst.",
+          );
+          if (!proceed) return false;
+          nextWaitlist = placeCancellationReturnRequest(nextWaitlist, nextCancelled, userName);
+          returnRequested = true;
+        } else {
+          const warningParts: string[] = [
+            "Absage zurücknehmen und wieder am Termin teilnehmen?",
+            "Der Anspruch auf Ersatztermin erlischt.",
+          ];
+          if (pendingCount > 0) {
+            warningParts.push(`Offene Tauschanfragen (${pendingCount}) werden gelöscht.`);
+          }
+          if (activeFutureCount > 0) {
+            warningParts.push(`Aktive zukünftige Tauschvorgänge (${activeFutureCount}) werden aufgehoben.`);
+          }
+          const proceed = confirm(warningParts.join(" "));
+          if (!proceed) return false;
+          if (originSwaps.length > 0) {
+            await cleanupAllSwapsFromOrigin(course.id, dateIso, userName);
+          }
+          nextCancelled = previewCancelled;
+          nextSwapped = previewSwapped;
+          nextWaitlist = removeUserCaseInsensitive(nextWaitlist, userName);
+        }
+      } else if (isSn) {
         nextShortNotice = removeUserCaseInsensitive(nextShortNotice, userName);
       } else if (isIn && inCutoff) {
         nextShortNotice = addUserUniqueCaseInsensitive(nextShortNotice, userName);
@@ -466,26 +501,6 @@ export function useCourseSwaps(
           nextCancelled = withRegularCancellation(nextCancelled, userName);
         }
         nextSwapped = removeUserCaseInsensitive(nextSwapped, userName);
-      } else {
-        const afterUndo = withoutRegularCancellation(nextCancelled, userName);
-        nextCancelled = afterUndo;
-        if (!onStem) {
-          nextSwapped = addUserUniqueCaseInsensitive(nextSwapped, userName);
-        }
-        const preview = resolveEffectiveTermOccupancy(
-          course,
-          {
-            ...baseOverride,
-            cancelledParticipants: nextCancelled,
-            swapped: nextSwapped,
-          },
-          enrollments,
-          dateIso,
-        );
-        if (preview.participants.length > maxCapacity) {
-          alert("Dieser Termin ist inzwischen voll – Rücknahme nicht möglich.");
-          return false;
-        }
       }
 
       const nextOverride: CourseDateOverride = {
@@ -493,6 +508,7 @@ export function useCourseSwaps(
         participants: [],
         cancelledParticipants: nextCancelled,
         swapped: nextSwapped,
+        waitlist: nextWaitlist,
         shortNoticeCancellations: nextShortNotice,
       };
 
@@ -515,7 +531,7 @@ export function useCourseSwaps(
         await fetchData();
       }
 
-      return true;
+      return returnRequested ? "returnRequested" : true;
     } catch (err) {
       console.error('Error in onToggleAbsence:', err);
       const apiError =

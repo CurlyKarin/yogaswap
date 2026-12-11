@@ -16,6 +16,7 @@ export type AbsenceAnnouncementOutcome =
   | "cancelled"
   | "shortNoticeCancelled"
   | "undo"
+  | "returnRequested"
   | "error";
 
 export const GUEST_CHIP_LABEL = "Gast";
@@ -67,6 +68,12 @@ export function waitlistChipAriaLabel(name: string, isSelf: boolean): string {
     : `${name}, offene Tauschanfrage (Warteliste)`;
 }
 
+export function returnRequestChipAriaLabel(name: string, isSelf: boolean): string {
+  return isSelf
+    ? `${name}, du, abgesagt, Anfrage auf Rücknahme`
+    : `${name}, abgesagt, Anfrage auf Rücknahme`;
+}
+
 export function cancelledChipAriaLabel(name: string, isSelf = false): string {
   return isSelf ? `${name}, du, rechtzeitig abgesagt` : `${name}, rechtzeitig abgesagt`;
 }
@@ -86,6 +93,8 @@ export function formatAbsenceAnnouncement(
       return `Kurzfristige Absage gespeichert für ${courseName}, ${term}. Absage kann zurückgenommen werden.`;
     case "undo":
       return `Absage zurückgenommen für ${courseName}, ${term}. Du nimmst wieder am Termin teil.`;
+    case "returnRequested":
+      return `Anfrage auf Rücknahme für ${courseName}, ${term}. Du bleibst abgesagt und stehst auf der Warteliste.`;
     case "error":
       return "Fehler beim Speichern der Absage.";
   }

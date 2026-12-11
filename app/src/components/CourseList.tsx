@@ -83,7 +83,11 @@ type Props = {
   error: string | null;
   deferredError?: string | null;
   onRefresh: () => Promise<void>;
-  onToggleAbsence: (course: Course, dateIso: string, userName: string) => Promise<boolean>;
+  onToggleAbsence: (
+    course: Course,
+    dateIso: string,
+    userName: string,
+  ) => Promise<boolean | "returnRequested">;
   confirmSwap: (
     fromCourse: Course,
     fromDateIso: string,

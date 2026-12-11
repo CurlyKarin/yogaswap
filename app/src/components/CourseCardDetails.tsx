@@ -19,6 +19,7 @@ import {
   cancelledChipAriaLabel,
   GUEST_CHIP_LABEL,
   resolveCourseScheduleDisplay,
+  returnRequestChipAriaLabel,
   TERM_MARKER_CUTOFF_LABEL,
   TERM_MARKER_EXCLUDED_LABEL,
   TERM_MARKER_PAST_LABEL,
@@ -32,6 +33,7 @@ import { isWeekViewPreviewTerm } from "../lib/weekViewPreview";
 import type { CourseCardTermState } from "./useCourseCardTermState";
 import { displayNameForParticipantRef } from "../lib/participants";
 import { matchesParticipantRef } from "shared/participantActor";
+import { isCancellationReturnRequest } from "shared/cancellationReturnRequest";
 import GuestSeatControls from "./GuestSeatControls";
 import WaitlistPromoteControls from "./WaitlistPromoteControls";
 import TermDateSelect from "./TermDateSelect";
@@ -429,11 +431,20 @@ export default function CourseCardDetails({
               waitlist.map((name) => {
                 const displayName = displayNameForParticipantRef(name, participantNameByRef);
                 const isSelf = matchesParticipantRef(name, actor);
+                const isReturn = isCancellationReturnRequest(
+                  name,
+                  cancelledParticipants,
+                  waitlist,
+                );
                 return (
                   <li
-                    className={`chip wait${isSelf ? " chip-self" : ""}`}
+                    className={`chip ${isReturn ? "cancelled" : "wait"}${isSelf ? " chip-self" : ""}`}
                     key={name}
-                    aria-label={waitlistChipAriaLabel(displayName, isSelf)}
+                    aria-label={
+                      isReturn
+                        ? returnRequestChipAriaLabel(displayName, isSelf)
+                        : waitlistChipAriaLabel(displayName, isSelf)
+                    }
                   >
                     {displayName}
                   </li>
@@ -444,7 +455,12 @@ export default function CourseCardDetails({
           {showWaitlistPromote && (
             <WaitlistPromoteControls
               waitlist={waitlist}
-              displayNameFor={(ref) => displayNameForParticipantRef(ref, participantNameByRef)}
+              displayNameFor={(ref) => {
+                const name = displayNameForParticipantRef(ref, participantNameByRef);
+                return isCancellationReturnRequest(ref, cancelledParticipants, waitlist)
+                  ? `${name} (Anfrage auf Rücknahme)`
+                  : name;
+              }}
               saving={waitlistPromoteSaving}
               onPromote={(participantId) => onPromoteWaitlistPerson!(participantId)}
             />

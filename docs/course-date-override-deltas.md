@@ -32,7 +32,7 @@ Override speichert **keine** parallele Stamm-Kopie mehr.
 | `cancelledParticipants` | Reguläre Absagen (RC) von Stamm-Personen an diesem Termin |
 | `shortNoticeCancellations` | SN-Flags; Person bleibt effektiv belegt |
 | `swapped` | Termin-Zugänge (Tausch rein / Promotion), die nicht (nur) über Stamm kommen |
-| `waitlist` | Pending-Nachrücker / Tauschziele |
+| `waitlist` | Pending-Nachrücker / Tauschziele. Zusätzlich Rückkehr-Anfragen (#453): Nickname steht **auch** in `cancelledParticipants` — bleibt RC, steht in der Liste vor normalen Einträgen, kein pending Swap |
 | `anonymousTrialCount` | Gastplätze |
 | `participants` | **Legacy-Snapshot** — Reader leiten daraus Deltas ab; Writer schreiben leer `[]` bzw. setzen das Feld nicht mehr als Roster |
 

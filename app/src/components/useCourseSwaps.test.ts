@@ -1424,6 +1424,73 @@ describe("useCourseSwaps", () => {
     alertSpy.mockRestore();
   });
 
+  it("RC ohne Platz bis maxCapacity stellt Anfrage auf Rücknahme und lässt Tausche stehen (#453)", async () => {
+    const fetchData = vi.fn().mockResolvedValue(undefined);
+    const fullCourse: Course = {
+      ...course,
+      capacity: 1,
+      overbookLimit: 0,
+      participants: ["alice", "bob"],
+    };
+    const fullOverride: CourseDateOverride = {
+      courseId: 1,
+      date: "2099-06-16",
+      participants: [],
+      cancelledParticipants: ["alice"],
+      swapped: [],
+      waitlist: ["carol"],
+    };
+    const setOverrides = vi.fn((updater: (prev: CourseDateOverride[]) => CourseDateOverride[]) =>
+      updater([fullOverride]),
+    );
+    const pending: Swap = {
+      participantId: "alice",
+      fromCourseId: 1,
+      fromDate: "2099-06-16",
+      toCourseId: 2,
+      toDate: "2099-06-17",
+      status: "pending",
+    };
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    (processPromotions as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      swaps: [],
+      overrides: [fullOverride],
+    });
+
+    const { result } = renderHook(() =>
+      useCourseSwaps(
+        [fullCourse],
+        [fullOverride],
+        setOverrides as unknown as (
+          value: CourseDateOverride[] | ((prev: CourseDateOverride[]) => CourseDateOverride[])
+        ) => void,
+        [pending],
+        vi.fn(),
+        baseUser,
+        { nickname: baseUser.nickname },
+        fetchData,
+      ),
+    );
+
+    let outcome: boolean | "returnRequested" | undefined;
+    await act(async () => {
+      outcome = await result.current.onToggleAbsence(fullCourse, "2099-06-16", baseUser.nickname);
+    });
+
+    expect(outcome).toBe("returnRequested");
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("Anfrage auf Rücknahme"));
+    expect(deleteSwap).not.toHaveBeenCalled();
+    expect(updateOverride).toHaveBeenCalledWith(
+      1,
+      "2099-06-16",
+      expect.objectContaining({
+        cancelledParticipants: ["alice"],
+        waitlist: ["alice", "carol"],
+      }),
+    );
+    confirmSpy.mockRestore();
+  });
+
   it("adjustGuestCount erhöht anonymousTrialCount per updateOverride", async () => {
     const setOverrides = vi.fn();
     const fetchData = vi.fn().mockResolvedValue(undefined);

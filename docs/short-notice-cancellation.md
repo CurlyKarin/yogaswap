@@ -37,7 +37,7 @@
 
 ## RC-Rücknahme (rechtzeitig abgesagt)
 
-RC-Rücknahme ist möglich (auch im Cutoff), wenn noch Platz frei ist. Vor dem Ausführen erscheint ein Bestätigungsdialog.
+RC-Rücknahme ist möglich (auch im Cutoff), wenn danach noch Platz bis `maxCapacity` frei ist. Vor dem Ausführen erscheint ein Bestätigungsdialog.
 
 | Szenario | Verhalten |
 |--------|-----------|
@@ -45,6 +45,9 @@ RC-Rücknahme ist möglich (auch im Cutoff), wenn noch Platz frei ist. Vor dem A
 | RC + **keine** Swaps | Warnung; bei Bestätigung Rücknahme der Absage |
 | RC + **aktiver zukünftiger** Swap | Warnung; bei Bestätigung wird der aktive Swap aufgehoben |
 | RC + **aktiver vergangener** Swap | Kein Rücknahme-Button (auch außerhalb Cutoff) |
+| RC + **kein Platz** bis `maxCapacity` (#453) | Person bleibt in `cancelledParticipants` und kommt zusätzlich vorn auf `waitlist` (vor normalen Tauschanfragen, untereinander FIFO). Kein pending Swap. Offene Tausche bleiben, bis die Person wirklich zurück ist. Chip in der Warteliste: rot durchgestrichen, „abgesagt, Anfrage auf Rücknahme“. Auch im Cutoff anlegbar. |
+
+Außerhalb des Cutoff rückt so eine Anfrage automatisch nach, sobald die Belegung unter `capacity` fällt — vor normalen Wartelisten-Tauschen. Im Cutoff bleibt der Eintrag liegen (wird nicht wie eine normale Warteliste bereinigt); Kursleitung kann ihn bewusst übernehmen (#427), auch mit Cutoff-Bestätigung. Die Übernahme hebt die RC auf und löscht Tausche von diesem Ursprung. SN bleibt davon unberührt: der Platz ist weiter belegt, Rücknahme wie bisher ohne Warteliste.
 
 ## Abgrenzung
 

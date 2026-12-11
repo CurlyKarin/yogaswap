@@ -25,7 +25,11 @@ type Props = {
   participantActionsLocked?: boolean;
   tenantSettings?: TenantSettings;
   waitlistNoPromoteWithinMinutes?: number | null;
-  onToggleAbsence: (course: Course, dateIso: string, userName: string) => Promise<boolean>;
+  onToggleAbsence: (
+    course: Course,
+    dateIso: string,
+    userName: string,
+  ) => Promise<boolean | "returnRequested">;
   confirmSwap: (fromCourse: Course, fromDateIso: string, toCourseId: number, toDateIso: string, userName: string) => void;
   requestSwap: (fromCourse: Course, fromDateIso: string, toCourseId: number, toDateIso: string, userName: string) => void;
   cancelSwap: (swap: Swap, clickedCourseId: number, clickedDateIso: string) => void;
@@ -182,7 +186,11 @@ export default function CourseCard({
         }
         restoreAbsenceFocusRef.current = true;
         setAbsenceAnnouncement(
-          formatAbsenceAnnouncement(course.name, selectedDateKey, outcome),
+          formatAbsenceAnnouncement(
+            course.name,
+            selectedDateKey,
+            succeeded === "returnRequested" ? "returnRequested" : outcome,
+          ),
         );
       } catch {
         setAbsenceAnnouncement(formatAbsenceAnnouncement(course.name, selectedDateKey, "error"));

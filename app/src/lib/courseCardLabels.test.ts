@@ -7,6 +7,7 @@ import {
   resolveCourseScheduleDisplay,
   resolveInactiveParticipantNotice,
   resolvePastTermNotice,
+  returnRequestChipAriaLabel,
   waitlistChipAriaLabel,
 } from "./courseCardLabels";
 
@@ -27,6 +28,9 @@ describe("courseCardLabels", () => {
     );
     expect(cancelledChipAriaLabel("luna")).toBe("luna, rechtzeitig abgesagt");
     expect(cancelledChipAriaLabel("alice", true)).toBe("alice, du, rechtzeitig abgesagt");
+    expect(returnRequestChipAriaLabel("anton", false)).toBe(
+      "anton, abgesagt, Anfrage auf Rücknahme",
+    );
   });
 
   it("formatiert Gast-Chip-Labels", () => {

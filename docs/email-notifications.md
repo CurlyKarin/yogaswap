@@ -36,7 +36,7 @@ Technik: **AWS SES** — `SendEmail` (HTML) und `SendRawEmail` (HTML + `.ics`-An
 | **Geplantes Kursende aufgehoben** | `updateCourse` → `notifyParticipantsPlannedEndDate` | Alle `course.participants` | `buildPlannedEndDateClearedMail` | wie oben |
 | **Nachrücken Warteliste** | `processPromotions` | Nachgerückte Person | `buildWaitlistPromotionMail` + `.ics` | wie Tausch erfolgreich |
 | **Termin freigegeben (Selbst)** | `updateOverride` | handelnde Person | `buildParticipantTermReleasedMail` | rechtzeitige Absage vor Cutoff; Hinweis Ersatztermin; **keine** Mail bei kurzfristiger Absage |
-| **Absage zurückgenommen** | `updateOverride` | handelnde Person | `buildParticipantAbsenceWithdrawnMail` | RC- oder SN-Rücknahme — wieder Teilnahme |
+| **Absage zurückgenommen** | `updateOverride`; Rückkehr-Übernahme auch `processPromotions` / `promoteWaitlist` (#453) | die Person | `buildParticipantAbsenceWithdrawnMail` | RC- oder SN-Rücknahme — wieder Teilnahme. Die Anfrage selbst (noch abgesagt) löst keine Mail aus. |
 | **Tausch erfolgreich** | `createSwap` (→ `active`), `updateSwap` (→ `active`), `processRingSwaps` | Tauschende Person | `buildSwapSuccessMail` + `.ics`-Anhang | `SendRawEmail`; ICS `METHOD:PUBLISH` |
 | **Kursbeitritt** | `updateCourse` | Neu hinzugefügte Stamm-TN | `buildCourseMembershipMail` mit **persönlichem ersten Termin** (`validFrom` / `enrollmentChanges.add`) | Nur bei `active`; nicht bei `draft`→`active` (dort Kurs-aktiv-Mail) |
 | **Beitrittstermin geändert** | `updateCourse` | Person mit verschobenem `validFrom` (Kommt/ab) | `buildCourseMembershipJoinChangedMail` | `#310`; nur `active` nach Speichern |

@@ -36,7 +36,11 @@ type Props = {
   waitlistNoPromoteWithinMinutes?: number | null;
   /** One-shot focus from „Heute“ (scroll + highlight + select occurrence). */
   todayFocusRequest?: TodayFocusRequest | null;
-  onToggleAbsence: (course: Course, dateIso: string, userName: string) => Promise<boolean>;
+  onToggleAbsence: (
+    course: Course,
+    dateIso: string,
+    userName: string,
+  ) => Promise<boolean | "returnRequested">;
   confirmSwap: (
     fromCourse: Course,
     fromDateIso: string,

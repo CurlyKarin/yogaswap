@@ -3,6 +3,7 @@ import {
   DynamoDBClient,
   GetItemCommand,
   QueryCommand,
+  UpdateItemCommand,
 } from "@aws-sdk/client-dynamodb";
 import type { APIGatewayProxyEvent } from "aws-lambda";
 
@@ -274,6 +275,50 @@ describe("promoteWaitlist Lambda", () => {
     expect(result.statusCode).toBe(409);
     expect(JSON.parse(result.body).code).toBe("promote_conflict");
     expect(runPromotionsMock).not.toHaveBeenCalled();
+  });
+
+  it("reinstates a cancellation return request without a pending swap (#453)", async () => {
+    dynamoMock.on(UpdateItemCommand).resolves({});
+    dynamoMock.on(GetItemCommand).callsFake((input) => {
+      if (input.TableName === "memberships") {
+        return Promise.resolve({ Item: membershipItem("admin") });
+      }
+      if (input.TableName === "tenants") {
+        return Promise.resolve({
+          Item: { tenantId: { S: "default-tenant" }, settings: { M: {} } },
+        });
+      }
+      if (input.TableName === "courses") {
+        return Promise.resolve({
+          Item: {
+            ...courseItem({ capacity: "10" }),
+            participants: { L: [{ S: "anton" }, { S: "bob" }] },
+          },
+        });
+      }
+      if (input.TableName === "overrides") {
+        return Promise.resolve({
+          Item: {
+            ...overrideItem(["anton", "carol"]),
+            cancelledParticipants: { L: [{ S: "anton" }] },
+          },
+        });
+      }
+      return Promise.resolve({ Item: undefined });
+    });
+    dynamoMock.on(QueryCommand).resolves({ Items: [] });
+
+    const result = await handler(eventFor({ body: { participantId: "anton" } }));
+    expect(result.statusCode).toBe(200);
+    expect(activateMock).not.toHaveBeenCalled();
+    expect(runPromotionsMock).toHaveBeenCalledTimes(1);
+
+    const updates = dynamoMock.commandCalls(UpdateItemCommand);
+    expect(updates).toHaveLength(1);
+    const values = updates[0].args[0].input.ExpressionAttributeValues ?? {};
+    expect(values[":cancelledParticipants"]).toEqual({ L: [] });
+    expect(values[":waitlist"]).toEqual({ L: [{ S: "carol" }] });
+    expect(values[":swapped"]).toEqual({ L: [] });
   });
 
   it("returns 200 even when processPromotions fails after activate (#459)", async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import React from "react";
 import { afterEach } from "vitest";
 import CourseCard from "./CourseCard";
@@ -722,6 +722,50 @@ describe("CourseCard", () => {
       expect(
         screen.getByText(/absage zurückgenommen für yoga basic, 16\.06\.2099/i),
       ).toBeInTheDocument();
+    });
+  });
+
+  it("zeigt Rückkehr-Anfrage in der Warteliste durchgestrichen (#453)", () => {
+    renderCourseCard({
+      canManageGuestSeats: true,
+      onPromoteWaitlistPerson: vi.fn(),
+      overrides: [
+        {
+          ...baseOverride,
+          participants: [],
+          cancelledParticipants: ["anton"],
+          waitlist: ["anton", "carol"],
+        },
+      ],
+    });
+
+    const waitlist = screen.getByRole("list", { name: /Warteliste/i });
+    const anton = within(waitlist).getByText("anton");
+    expect(anton).toHaveClass("cancelled");
+    expect(anton).toHaveAttribute("aria-label", "anton, abgesagt, Anfrage auf Rücknahme");
+    expect(within(waitlist).getByText("carol")).toHaveClass("wait");
+    expect(screen.getByRole("option", { name: "anton (Anfrage auf Rücknahme)" })).toBeInTheDocument();
+  });
+
+  it("meldet Anfrage auf Rücknahme über aria-live (#453)", async () => {
+    const onToggleAbsence = vi.fn().mockResolvedValue("returnRequested");
+    renderCourseCard({
+      onToggleAbsence,
+      overrides: [
+        {
+          ...baseOverride,
+          participants: [],
+          cancelledParticipants: ["alice"],
+        },
+      ],
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: selectedTermActionName("Absage zurücknehmen") }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/anfrage auf rücknahme für yoga basic, 16\.06\.2099/i)).toBeInTheDocument();
     });
   });
 
