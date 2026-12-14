@@ -28,6 +28,7 @@ import { resolveWaitlistNoPromoteWithinMinutes } from "shared/waitlistBuffer";
 import {
   evaluateStaffOccupancy,
   hasRegularBookingCapacity,
+  resolveEffectiveOccupancy,
   resolveMaxCapacity,
   resolveStaffOverCapacityMode,
 } from "shared/courseCapacity";
@@ -460,7 +461,11 @@ export function useCourseSwaps(
           enrollments,
           dateIso,
         );
-        if (preview.participants.length > maxCapacity) {
+        const nextOccupancy = resolveEffectiveOccupancy(
+          preview.participants.length,
+          baseOverride.anonymousTrialCount,
+        );
+        if (nextOccupancy > maxCapacity) {
           // #453: kein Platz bis Raumgrenze → RC bleibt, Anfrage vorn auf der Warteliste.
           if (isCancellationReturnRequest(userName, nextCancelled, nextWaitlist)) {
             alert("Du stehst schon mit einer Anfrage auf Rücknahme auf der Warteliste.");
