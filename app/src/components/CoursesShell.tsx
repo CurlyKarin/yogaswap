@@ -94,6 +94,7 @@ export default function CoursesShell({
     requestSwap,
     cancelSwap,
     onToggleAbsence,
+    withdrawReturnRequest,
     adjustGuestCount,
     promoteWaitlistPerson,
     canManageGuestSeats,
@@ -417,6 +418,7 @@ export default function CoursesShell({
             waitlistNoPromoteWithinMinutes={waitlistNoPromoteWithinMinutes}
             todayFocusRequest={todayFocusRequest}
             onToggleAbsence={onToggleAbsence}
+            onWithdrawReturnRequest={withdrawReturnRequest}
             confirmSwap={confirmSwap}
             requestSwap={requestSwap}
             cancelSwap={cancelSwap}
@@ -444,6 +446,7 @@ export default function CoursesShell({
             deferredError={deferredError}
             onRefresh={fetchData}
             onToggleAbsence={onToggleAbsence}
+            onWithdrawReturnRequest={withdrawReturnRequest}
             confirmSwap={confirmSwap}
             requestSwap={requestSwap}
             cancelSwap={cancelSwap}

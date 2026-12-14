@@ -25,6 +25,7 @@ import {
   isWithinCancellationSwapCutoff,
   resolveCancellationSwapCutoffMinutes,
 } from "shared/cancellationSwapCutoff";
+import { isCancellationReturnRequest } from "shared/cancellationReturnRequest";
 import { resolveEffectiveTermOccupancy, resolveStemForDate } from "shared/courseEnrollment";
 import { getAvailableDates, getWaitlistDates, toDateKey } from "../lib/dates";
 import { resolveInactiveParticipantNotice, resolvePastTermNotice, PREVIEW_TERM_NOTICE } from "../lib/courseCardLabels";
@@ -173,6 +174,11 @@ export function useCourseCardTermState({
   );
   const canUndoRegularAbsence =
     hasCancelled && !isShortNotice && !isParticipant && !hasActiveOriginSwapInPast;
+  const hasCancellationReturnRequest = isCancellationReturnRequest(
+    userName,
+    cancelledParticipants,
+    waitlist,
+  );
 
   const pendingSwapsFromOrigin = useMemo(
     () =>
@@ -489,6 +495,7 @@ export function useCourseCardTermState({
     originInCutoff,
     canSwapFromOrigin,
     canUndoRegularAbsence,
+    hasCancellationReturnRequest,
     pendingSwapsFromOrigin,
     pendingCount,
     hasPendingRequestsFromOrigin,

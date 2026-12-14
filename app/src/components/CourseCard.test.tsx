@@ -65,6 +65,7 @@ function renderCourseCard(
     overrides: [baseOverride],
     swaps: [],
     onToggleAbsence: vi.fn().mockResolvedValue(true),
+    onWithdrawReturnRequest: vi.fn().mockResolvedValue(true),
     confirmSwap: vi.fn(),
     requestSwap: vi.fn(),
     cancelSwap: vi.fn(),
@@ -745,6 +746,50 @@ describe("CourseCard", () => {
     expect(anton).toHaveAttribute("aria-label", "anton, abgesagt, Anfrage auf Rücknahme");
     expect(within(waitlist).getByText("carol")).toHaveClass("wait");
     expect(screen.getByRole("option", { name: "anton (Anfrage auf Rücknahme)" })).toBeInTheDocument();
+  });
+
+  it("zeigt der Kursleitung die Anfrage auf Rücknahme im Kartenfuß (#453)", () => {
+    renderCourseCard({
+      showOverbookingDetails: true,
+      overrides: [
+        {
+          ...baseOverride,
+          participants: [],
+          cancelledParticipants: ["anton"],
+          waitlist: ["anton"],
+        },
+      ],
+    });
+
+    expect(screen.getByText("anton · abgesagt, Anfrage auf Rücknahme")).toBeInTheDocument();
+    expect(screen.queryByText("anton · abgesagt, noch ohne Anfrage")).not.toBeInTheDocument();
+  });
+
+  it("zeigt neben Absage zurücknehmen einen Button zum Zurückziehen der Anfrage (#453)", () => {
+    const onWithdrawReturnRequest = vi.fn().mockResolvedValue(true);
+    renderCourseCard({
+      onWithdrawReturnRequest,
+      overrides: [
+        {
+          ...baseOverride,
+          participants: [],
+          cancelledParticipants: ["alice"],
+          waitlist: ["alice"],
+        },
+      ],
+    });
+
+    expect(
+      screen.getByRole("button", { name: selectedTermActionName("Absage zurücknehmen") }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: selectedTermActionName("Anfrage zurückziehen") }),
+    );
+    expect(onWithdrawReturnRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 1 }),
+      "2099-06-16",
+      "alice",
+    );
   });
 
   it("meldet Anfrage auf Rücknahme über aria-live (#453)", async () => {

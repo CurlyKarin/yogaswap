@@ -52,6 +52,7 @@ function formatDateForDisplay(isoDate: string): string {
 
 const swapHandlers = {
   onToggleAbsence: vi.fn(async () => true),
+  onWithdrawReturnRequest: vi.fn(async () => true),
   confirmSwap: vi.fn(),
   requestSwap: vi.fn(),
   cancelSwap: vi.fn(),

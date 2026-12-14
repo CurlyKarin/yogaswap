@@ -61,6 +61,7 @@ type CourseTermActionsProps = {
   /** null = kein Teilnehmer-Hinweis (z. B. Kursverwaltung mit Tausch-Übersicht #414). */
   notEnrolledInTermHint: ReactNode | null;
   onToggleAbsence: (outcome: AbsenceToggleOutcome) => void;
+  onWithdrawReturnRequest?: () => void;
   onOpenSwapModal: () => void;
   onCloseSwapModal: () => void;
   onCancelSwap: (swap: Swap, clickedCourseId: number, clickedDateIso: string) => void;
@@ -83,6 +84,7 @@ export default function CourseTermActions({
   showSwapModal,
   notEnrolledInTermHint,
   onToggleAbsence,
+  onWithdrawReturnRequest,
   onOpenSwapModal,
   onCloseSwapModal,
   onCancelSwap,
@@ -113,6 +115,7 @@ export default function CourseTermActions({
     termActionExtras,
     swapPendingAbsenceAction,
     primaryAbsenceAction,
+    hasCancellationReturnRequest,
     swapModalTitle,
     swapForWaitlist,
     cancellableUserSwapsOnCourse,
@@ -194,6 +197,18 @@ export default function CourseTermActions({
                 </p>
               )}
             </>
+          )}
+          {hasCancellationReturnRequest && onWithdrawReturnRequest && (
+            <CourseTermActionButton
+              action="Anfrage zurückziehen"
+              courseName={course.name}
+              termIso={selectedDateKey}
+              labelExtras={termActionExtras}
+              className="secondary"
+              busy={absenceSaving}
+              inactive={absenceSaving}
+              onClick={onWithdrawReturnRequest}
+            />
           )}
           {hasPendingRequestsFromOrigin && canSwapFromOrigin && (
             <CourseTermActionButton

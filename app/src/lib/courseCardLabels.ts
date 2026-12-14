@@ -17,6 +17,7 @@ export type AbsenceAnnouncementOutcome =
   | "shortNoticeCancelled"
   | "undo"
   | "returnRequested"
+  | "returnWithdrawn"
   | "error";
 
 export const GUEST_CHIP_LABEL = "Gast";
@@ -95,6 +96,8 @@ export function formatAbsenceAnnouncement(
       return `Absage zurückgenommen für ${courseName}, ${term}. Du nimmst wieder am Termin teil.`;
     case "returnRequested":
       return `Anfrage auf Rücknahme für ${courseName}, ${term}. Du bleibst abgesagt und stehst auf der Warteliste.`;
+    case "returnWithdrawn":
+      return `Anfrage auf Rücknahme zurückgezogen für ${courseName}, ${term}. Du bleibst abgesagt.`;
     case "error":
       return "Fehler beim Speichern der Absage.";
   }

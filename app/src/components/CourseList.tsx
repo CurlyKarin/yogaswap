@@ -88,6 +88,11 @@ type Props = {
     dateIso: string,
     userName: string,
   ) => Promise<boolean | "returnRequested">;
+  onWithdrawReturnRequest: (
+    course: Course,
+    dateIso: string,
+    userName: string,
+  ) => Promise<boolean>;
   confirmSwap: (
     fromCourse: Course,
     fromDateIso: string,
@@ -254,6 +259,7 @@ export default function CourseList({
   deferredError = null,
   onRefresh,
   onToggleAbsence,
+  onWithdrawReturnRequest,
   confirmSwap,
   requestSwap,
   cancelSwap,
@@ -1040,6 +1046,7 @@ export default function CourseList({
                   tenantSettings={tenant?.settings}
                   waitlistNoPromoteWithinMinutes={waitlistNoPromoteWithinMinutes}
                   onToggleAbsence={onToggleAbsence}
+                  onWithdrawReturnRequest={onWithdrawReturnRequest}
                   confirmSwap={confirmSwap}
                   requestSwap={requestSwap}
                   cancelSwap={cancelSwap}

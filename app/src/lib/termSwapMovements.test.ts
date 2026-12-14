@@ -103,6 +103,19 @@ describe("buildTermAbsenceNotes", () => {
     ]);
   });
 
+  it("nennt eine Anfrage auf Rücknahme statt „noch ohne Anfrage“ (#453)", () => {
+    const lines = buildTermAbsenceNotes({
+      courseId: 1,
+      dateIso: "2099-06-16",
+      swaps: [],
+      cancelledParticipants: ["manu"],
+      shortNoticeCancellations: [],
+      waitlist: ["manu"],
+      participantNameByRef: new Map([["manu", "Manu"]]),
+    });
+    expect(lines.map((l) => l.line)).toEqual(["Manu · abgesagt, Anfrage auf Rücknahme"]);
+  });
+
   it("lässt rechtzeitige Absage mit ausgehendem Tausch weg (steht in Pfeilzeile)", () => {
     const lines = buildTermAbsenceNotes({
       courseId: 1,

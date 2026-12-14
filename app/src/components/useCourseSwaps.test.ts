@@ -1555,6 +1555,61 @@ describe("useCourseSwaps", () => {
     confirmSpy.mockRestore();
   });
 
+  it("Rücknahme-Anfrage zurückziehen lässt die Absage stehen und nimmt nur die Warteliste (#453)", async () => {
+    const fetchData = vi.fn().mockResolvedValue(undefined);
+    const returnOverride: CourseDateOverride = {
+      courseId: 1,
+      date: "2099-06-16",
+      participants: [],
+      cancelledParticipants: ["alice"],
+      swapped: [],
+      waitlist: ["alice", "carol"],
+    };
+    const setOverrides = vi.fn();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const pending: Swap = {
+      participantId: "alice",
+      fromCourseId: 1,
+      fromDate: "2099-06-16",
+      toCourseId: 2,
+      toDate: "2099-06-17",
+      status: "pending",
+    };
+
+    const { result } = renderHook(() =>
+      useCourseSwaps(
+        [course],
+        [returnOverride],
+        setOverrides as unknown as (
+          value: CourseDateOverride[] | ((prev: CourseDateOverride[]) => CourseDateOverride[])
+        ) => void,
+        [pending],
+        vi.fn(),
+        baseUser,
+        { nickname: baseUser.nickname },
+        fetchData,
+      ),
+    );
+
+    let outcome = false;
+    await act(async () => {
+      outcome = await result.current.withdrawReturnRequest(course, "2099-06-16", baseUser.nickname);
+    });
+
+    expect(outcome).toBe(true);
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("zurückziehen"));
+    expect(deleteSwap).not.toHaveBeenCalled();
+    expect(updateOverride).toHaveBeenCalledWith(
+      1,
+      "2099-06-16",
+      expect.objectContaining({
+        cancelledParticipants: ["alice"],
+        waitlist: ["carol"],
+      }),
+    );
+    confirmSpy.mockRestore();
+  });
+
   it("adjustGuestCount erhöht anonymousTrialCount per updateOverride", async () => {
     const setOverrides = vi.fn();
     const fetchData = vi.fn().mockResolvedValue(undefined);

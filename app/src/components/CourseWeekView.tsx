@@ -41,6 +41,11 @@ type Props = {
     dateIso: string,
     userName: string,
   ) => Promise<boolean | "returnRequested">;
+  onWithdrawReturnRequest: (
+    course: Course,
+    dateIso: string,
+    userName: string,
+  ) => Promise<boolean>;
   confirmSwap: (
     fromCourse: Course,
     fromDateIso: string,
@@ -85,6 +90,7 @@ export default function CourseWeekView({
   waitlistNoPromoteWithinMinutes,
   todayFocusRequest = null,
   onToggleAbsence,
+  onWithdrawReturnRequest,
   confirmSwap,
   requestSwap,
   cancelSwap,
@@ -217,6 +223,7 @@ export default function CourseWeekView({
                 includePastTermsInSelect
                 onDateChange={handleDateChange}
                 onToggleAbsence={onToggleAbsence}
+                onWithdrawReturnRequest={onWithdrawReturnRequest}
                 confirmSwap={confirmSwap}
                 requestSwap={requestSwap}
                 cancelSwap={cancelSwap}

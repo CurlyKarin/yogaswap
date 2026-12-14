@@ -1387,6 +1387,47 @@ export function useCourseSwaps(
 
   console.log("return useCourseSwaps");
 
+  const withdrawReturnRequest = useCallback(
+    async (course: Course, dateIso: string, userName: string) => {
+      try {
+        const existingIndex = findOverrideIndex(filteredOverrides, course.id, dateIso);
+        const baseOverride = toDeltaOverrideBase(
+          course,
+          course.id,
+          dateIso,
+          existingIndex >= 0 ? filteredOverrides[existingIndex] : null,
+        );
+        if (
+          !isCancellationReturnRequest(
+            userName,
+            baseOverride.cancelledParticipants,
+            baseOverride.waitlist,
+          )
+        ) {
+          return false;
+        }
+        const proceed = confirm(
+          "Anfrage auf Rücknahme zurückziehen? Du bleibst abgesagt und stehst nicht mehr auf der Warteliste. Offene Tauschanfragen bleiben.",
+        );
+        if (!proceed) return false;
+
+        const nextOverride: CourseDateOverride = {
+          ...baseOverride,
+          participants: [],
+          waitlist: removeUserCaseInsensitive(baseOverride.waitlist ?? [], userName),
+        };
+        await persistCourseDateOverride(course.id, dateIso, nextOverride, existingIndex >= 0);
+        setOverrides((prev) => upsertCourseDateOverride(prev, nextOverride, course.id, dateIso));
+        return true;
+      } catch (err) {
+        console.error("Error in withdrawReturnRequest:", err);
+        alert("Anfrage auf Rücknahme konnte nicht zurückgezogen werden.");
+        return false;
+      }
+    },
+    [filteredOverrides, setOverrides],
+  );
+
   return {
     overrides: filteredOverrides, // Rückgabe der gefilterten Overrides
     swaps,
@@ -1394,6 +1435,7 @@ export function useCourseSwaps(
     requestSwap,
     cancelSwap,
     onToggleAbsence,
+    withdrawReturnRequest,
     adjustGuestCount,
     promoteWaitlistPerson,
   };

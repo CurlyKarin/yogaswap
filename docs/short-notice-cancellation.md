@@ -45,7 +45,8 @@ RC-Rücknahme ist möglich (auch im Cutoff), wenn danach noch Platz bis `maxCapa
 | RC + **keine** Swaps | Warnung; bei Bestätigung Rücknahme der Absage |
 | RC + **aktiver zukünftiger** Swap | Warnung; bei Bestätigung wird der aktive Swap aufgehoben |
 | RC + **aktiver vergangener** Swap | Kein Rücknahme-Button (auch außerhalb Cutoff) |
-| RC + **kein Platz** bis `maxCapacity` (#453) | Person bleibt in `cancelledParticipants` und kommt zusätzlich vorn auf `waitlist` (vor normalen Tauschanfragen, untereinander FIFO). Kein pending Swap. Offene Tausche bleiben, bis die Person wirklich zurück ist. Chip in der Warteliste: rot durchgestrichen, „abgesagt, Anfrage auf Rücknahme“. Auch im Cutoff anlegbar. |
+| RC + **kein Platz** bis `maxCapacity` (#453) | Person bleibt in `cancelledParticipants` und kommt zusätzlich vorn auf `waitlist` (vor normalen Tauschanfragen, untereinander FIFO). Kein pending Swap. Offene Tausche bleiben, bis die Person wirklich zurück ist. Chip in der Warteliste: rot durchgestrichen, „abgesagt, Anfrage auf Rücknahme“. Auch im Cutoff anlegbar. Für Kursleitung im Kartenfuß: „abgesagt, Anfrage auf Rücknahme“ statt „noch ohne Anfrage“. |
+| RC + Anfrage auf Rücknahme steht | Button **„Anfrage zurückziehen“** nimmt nur den Wartelisten-Eintrag zurück. Die Absage und offene Tausche bleiben. **„Absage zurücknehmen“** bleibt für die echte Rückkehr, sobald Platz frei ist. |
 
 Außerhalb des Cutoff rückt so eine Anfrage automatisch nach, sobald die Belegung unter `capacity` fällt — vor normalen Wartelisten-Tauschen. Im Cutoff bleibt der Eintrag liegen (wird nicht wie eine normale Warteliste bereinigt); Kursleitung kann ihn bewusst übernehmen (#427), auch mit Cutoff-Bestätigung. Die Übernahme hebt die RC auf und löscht Tausche von diesem Ursprung. SN bleibt davon unberührt: der Platz ist weiter belegt, Rücknahme wie bisher ohne Warteliste.
 
@@ -58,7 +59,7 @@ Außerhalb des Cutoff rückt so eine Anfrage automatisch nach, sobald die Belegu
 
 ## Pending-Aufräumen
 
-Beim Laden (`getSwaps`, `getSwapsByStatus`): `pending`-Swaps, deren **Ursprung** im Cutoff liegt, werden entfernt und Wartelisten am Ziel bereinigt (`swapCutoffReconcile`).
+Beim Laden (`getSwaps`, `getSwapsByStatus`): `pending`-Swaps, deren **Ursprung** im Cutoff liegt, werden entfernt und Wartelisten am Ziel bereinigt (`swapCutoffReconcile`). Ausnahme: die Person ist am Ursprung rechtzeitig abgesagt (`cancelledParticipants`). Dann bleibt der Tausch und der Platz auf der Ziel-Warteliste — der Anspruch auf Ersatz erlischt erst mit der echten Rücknahme.
 
 **Ziel im Cutoff:** keine neuen Tauschanfragen oder Wartelisten-Einträge (UI `getAvailableDates`/`getWaitlistDates`, `requestSwap`/`confirmSwap`, API `createSwap`) — konsistent mit `processPromotions`, das in diesem Fenster nicht nachrückt.
 
