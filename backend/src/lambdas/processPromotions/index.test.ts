@@ -406,6 +406,101 @@ test("promotes cancellation return request before a normal waitlist swap (#453)"
   expect(JSON.stringify(updates[0].args[0].input.UpdateExpression ?? "")).not.toContain("#status");
 });
 
+test("promotes a return request into a freed overbook seat ahead of a normal waitlist (#453)", async () => {
+  const pendingSwap = {
+    swapId: { S: "2025-10-01_1_2025-10-02_2" },
+    user: { S: "Alice" },
+    participantId: { S: "Alice" },
+    fromCourseId: { N: "1" },
+    fromDate: { S: "2025-10-01" },
+    toCourseId: { N: "2" },
+    toDate: { S: "2025-10-02" },
+    status: { S: "pending" },
+  };
+  const course = {
+    id: { N: "2" },
+    name: { S: "Yoga" },
+    weekday: { S: "Tuesday" },
+    time: { S: "10:00" },
+    capacity: { N: "2" },
+    overbookLimit: { N: "1" },
+    participants: { L: [{ S: "Anton" }, { S: "Bob" }, { S: "Carol" }] },
+    dates: { L: [{ S: "2025-10-02" }] },
+  };
+  const overrideWithReturn = {
+    courseId: { S: "2" },
+    date: { S: "2025-10-02" },
+    participants: { L: [] },
+    cancelledParticipants: { L: [{ S: "Anton" }] },
+    swapped: { L: [] },
+    waitlist: { L: [{ S: "Anton" }, { S: "Alice" }] },
+  };
+  const overrideAfter = {
+    ...overrideWithReturn,
+    cancelledParticipants: { L: [] },
+    waitlist: { L: [{ S: "Alice" }] },
+  };
+
+  let reinstated = false;
+  ddbMock.on(UpdateItemCommand).callsFake(() => {
+    reinstated = true;
+    return {};
+  });
+  ddbMock.on(QueryCommand).callsFake((input) => {
+    if (input.TableName === "test-swaps") return { Items: [pendingSwap] };
+    if (input.TableName === "test-courses") return { Items: [course] };
+    return { Items: [reinstated ? overrideAfter : overrideWithReturn] };
+  });
+
+  const result = await handler(makeEvent({ currentUser: "Alice" }));
+  expect(result.statusCode).toBe(200);
+  expect(JSON.parse(result.body).promoted).toBe(1);
+
+  const updates = ddbMock.commandCalls(UpdateItemCommand);
+  expect(updates).toHaveLength(1);
+  const values = updates[0].args[0].input.ExpressionAttributeValues ?? {};
+  expect(values[":cancelledParticipants"]).toEqual({ L: [] });
+  expect(values[":waitlist"]).toEqual({ L: [{ S: "Alice" }] });
+  expect(JSON.stringify(updates[0].args[0].input.UpdateExpression ?? "")).not.toContain("#status");
+});
+
+test("does not promote a return request when guests already fill the room limit (#453)", async () => {
+  const course = {
+    id: { N: "2" },
+    name: { S: "Yoga" },
+    weekday: { S: "Tuesday" },
+    time: { S: "10:00" },
+    capacity: { N: "2" },
+    overbookLimit: { N: "1" },
+    participants: { L: [{ S: "Anton" }, { S: "Bob" }, { S: "Carol" }] },
+    dates: { L: [{ S: "2025-10-02" }] },
+  };
+  const overrideFull = {
+    courseId: { S: "2" },
+    date: { S: "2025-10-02" },
+    participants: { L: [] },
+    cancelledParticipants: { L: [{ S: "Anton" }] },
+    swapped: { L: [] },
+    waitlist: { L: [{ S: "Anton" }] },
+    anonymousTrialCount: { N: "1" },
+  };
+
+  ddbMock.on(UpdateItemCommand).resolves({});
+  ddbMock.on(QueryCommand).resolves({ Items: [] });
+  ddbMock
+    .on(QueryCommand)
+    .resolvesOnce({ Items: [] })
+    .resolvesOnce({ Items: [course] })
+    .resolvesOnce({ Items: [overrideFull] })
+    .resolvesOnce({ Items: [] })
+    .resolvesOnce({ Items: [overrideFull] });
+
+  const result = await handler(makeEvent({ currentUser: "Alice" }));
+  expect(result.statusCode).toBe(200);
+  expect(JSON.parse(result.body).promoted).toBe(0);
+  expect(ddbMock.commandCalls(UpdateItemCommand)).toHaveLength(0);
+});
+
 test("keeps cancellation return request on the waitlist inside cutoff (#453)", async () => {
   const pendingSwap = {
     swapId: { S: "2025-09-01_1_2025-09-01_2" },

@@ -13,6 +13,7 @@ import {
   Course,
   buildCourseOccurrenceLocal,
   canPromoteFromWaitlist,
+  hasBookingCapacity,
   isCancellationReturnRequest,
   listIncludesAnyUserRef,
   listsAfterReturnReinstatement,
@@ -483,9 +484,9 @@ export async function runWaitlistPromotionsForTenant(input: {
         capacity: overrideCourse.capacity,
         overbookLimit: overrideCourse.overbookLimit ?? 0,
       });
-      if (!canPromoteFromWaitlist(participantCount, overrideCourse, guestCount)) continue;
-
-      // #453: Rückkehr-Anfrage (RC ∩ Warteliste) vor normalen Tauschanfragen, außerhalb des Cutoff.
+      // #453: Rückkehr-Anfrage vor normalen Tauschanfragen.
+      // Vor dem Cutoff bis maxCapacity, auch in der Überbelegung. Im Cutoff kein Automatismus,
+      // und die Person dahinter rückt in diesem Durchlauf nicht nach.
       const returnCandidate = (override.waitlist ?? []).find((candidate) =>
         isCancellationReturnRequest(candidate, override.cancelledParticipants, override.waitlist),
       );
@@ -499,73 +500,77 @@ export async function runWaitlistPromotionsForTenant(input: {
         if (!isCourseInFuture(override.date, overrideCourse.time, now, effectiveBuffer)) {
           continue;
         }
-        const stemParticipants = resolveStemForDate(
-          overrideCourse,
-          allEnrollments,
-          override.date,
-        );
-        const onStem =
-          listIncludesAnyUserRef(stemParticipants, [returnCandidate]) ||
-          listIncludesAnyUserRef(overrideCourse.participants, [returnCandidate]);
-        const nextLists = listsAfterReturnReinstatement({
-          user: returnCandidate,
-          cancelledParticipants: override.cancelledParticipants,
-          waitlist: override.waitlist,
-          swapped: override.swapped,
-          onStem,
-        });
-        await updateOverrideHelper(tenantId, override.courseId, override.date, {
-          participants: [],
-          cancelledParticipants: nextLists.cancelledParticipants,
-          swapped: nextLists.swapped,
-          waitlist: nextLists.waitlist,
-        });
-        override.cancelledParticipants = nextLists.cancelledParticipants;
-        override.swapped = nextLists.swapped;
-        override.waitlist = nextLists.waitlist;
-
-        const originSwaps = pendingSwaps.filter(
-          (s) =>
-            normalized(s.participantId) === normalized(returnCandidate) &&
-            s.fromCourseId === override.courseId &&
-            s.fromDate === override.date,
-        );
-        for (const originSwap of originSwaps) {
-          await deletePendingSwap(tenantId, originSwap);
-          const target = allOverrides.find(
-            (o) => o.courseId === originSwap.toCourseId && o.date === originSwap.toDate,
+        if (hasBookingCapacity(participantCount, overrideCourse, guestCount)) {
+          const stemParticipants = resolveStemForDate(
+            overrideCourse,
+            allEnrollments,
+            override.date,
           );
-          if (!target) continue;
-          const newTargetWaitlist = removeUserCaseInsensitive(target.waitlist, returnCandidate);
-          await updateOverrideHelper(tenantId, originSwap.toCourseId, originSwap.toDate, {
-            waitlist: newTargetWaitlist,
-          });
-          target.waitlist = newTargetWaitlist;
-        }
-
-        try {
-          await notifyParticipantAbsenceWithdrawn(client, {
-            tenantId,
-            userId: returnCandidate,
-            courseName: overrideCourse.name,
-            dateIso: override.date,
-            time: overrideCourse.time,
-            participantsTable: process.env.PARTICIPANTS_TABLE,
-            sesSourceEmail: process.env.SES_SOURCE_EMAIL,
-            baseUrl: resolveAppBaseUrlForTenant(tenantId) || undefined,
-          });
-        } catch (notificationError) {
-          console.warn("processPromotions return reinstatement mail failed", {
-            tenantId,
+          const onStem =
+            listIncludesAnyUserRef(stemParticipants, [returnCandidate]) ||
+            listIncludesAnyUserRef(overrideCourse.participants, [returnCandidate]);
+          const nextLists = listsAfterReturnReinstatement({
             user: returnCandidate,
-            error: notificationError,
+            cancelledParticipants: override.cancelledParticipants,
+            waitlist: override.waitlist,
+            swapped: override.swapped,
+            onStem,
           });
-        }
+          await updateOverrideHelper(tenantId, override.courseId, override.date, {
+            participants: [],
+            cancelledParticipants: nextLists.cancelledParticipants,
+            swapped: nextLists.swapped,
+            waitlist: nextLists.waitlist,
+          });
+          override.cancelledParticipants = nextLists.cancelledParticipants;
+          override.swapped = nextLists.swapped;
+          override.waitlist = nextLists.waitlist;
 
-        changed = true;
-        returnReinstated += 1;
-        continue;
+          const originSwaps = pendingSwaps.filter(
+            (s) =>
+              normalized(s.participantId) === normalized(returnCandidate) &&
+              s.fromCourseId === override.courseId &&
+              s.fromDate === override.date,
+          );
+          for (const originSwap of originSwaps) {
+            await deletePendingSwap(tenantId, originSwap);
+            const target = allOverrides.find(
+              (o) => o.courseId === originSwap.toCourseId && o.date === originSwap.toDate,
+            );
+            if (!target) continue;
+            const newTargetWaitlist = removeUserCaseInsensitive(target.waitlist, returnCandidate);
+            await updateOverrideHelper(tenantId, originSwap.toCourseId, originSwap.toDate, {
+              waitlist: newTargetWaitlist,
+            });
+            target.waitlist = newTargetWaitlist;
+          }
+
+          try {
+            await notifyParticipantAbsenceWithdrawn(client, {
+              tenantId,
+              userId: returnCandidate,
+              courseName: overrideCourse.name,
+              dateIso: override.date,
+              time: overrideCourse.time,
+              participantsTable: process.env.PARTICIPANTS_TABLE,
+              sesSourceEmail: process.env.SES_SOURCE_EMAIL,
+              baseUrl: resolveAppBaseUrlForTenant(tenantId) || undefined,
+            });
+          } catch (notificationError) {
+            console.warn("processPromotions return reinstatement mail failed", {
+              tenantId,
+              user: returnCandidate,
+              error: notificationError,
+            });
+          }
+
+          changed = true;
+          returnReinstated += 1;
+          continue;
+        }
       }
+
+      if (!canPromoteFromWaitlist(participantCount, overrideCourse, guestCount)) continue;
 
       // Wähle promotedUser: currentUser priorisieren, sonst ersten Waitlist-Eintrag
       // mit passendem pending Swap (stale Waitlist-Einträge überspringen).

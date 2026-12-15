@@ -765,7 +765,7 @@ describe("CourseCard", () => {
     expect(screen.queryByText("anton · abgesagt, noch ohne Anfrage")).not.toBeInTheDocument();
   });
 
-  it("zeigt neben Absage zurücknehmen einen Button zum Zurückziehen der Anfrage (#453)", () => {
+  it("zeigt statt Absage zurücknehmen den roten Button zum Zurückziehen der Anfrage (#453)", () => {
     const onWithdrawReturnRequest = vi.fn().mockResolvedValue(true);
     renderCourseCard({
       onWithdrawReturnRequest,
@@ -780,11 +780,13 @@ describe("CourseCard", () => {
     });
 
     expect(
-      screen.getByRole("button", { name: selectedTermActionName("Absage zurücknehmen") }),
-    ).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: selectedTermActionName("Anfrage zurückziehen") }),
-    );
+      screen.queryByRole("button", { name: selectedTermActionName("Absage zurücknehmen") }),
+    ).not.toBeInTheDocument();
+    const withdraw = screen.getByRole("button", {
+      name: selectedTermActionName("Anfrage zurückziehen"),
+    });
+    expect(withdraw).toHaveClass("danger");
+    fireEvent.click(withdraw);
     expect(onWithdrawReturnRequest).toHaveBeenCalledWith(
       expect.objectContaining({ id: 1 }),
       "2099-06-16",

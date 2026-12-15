@@ -121,6 +121,21 @@ export default function CourseTermActions({
     cancellableUserSwapsOnCourse,
   } = termState;
 
+  const withdrawReturnButton =
+    hasCancellationReturnRequest && onWithdrawReturnRequest ? (
+      <CourseTermActionButton
+        ref={absenceButtonRef}
+        action="Anfrage zurückziehen"
+        courseName={course.name}
+        termIso={selectedDateKey}
+        labelExtras={termActionExtras}
+        className="danger"
+        busy={absenceSaving}
+        inactive={absenceSaving}
+        onClick={onWithdrawReturnRequest}
+      />
+    ) : null;
+
   if (isSelectedTermPreview) {
     return null;
   }
@@ -131,7 +146,8 @@ export default function CourseTermActions({
         <div className="actions">
           {swapForThisTerm ? (
             <>
-              {swapPendingAbsenceAction && (
+              {withdrawReturnButton ??
+                (swapPendingAbsenceAction && (
                 <CourseTermActionButton
                   ref={absenceButtonRef}
                   action={swapPendingAbsenceAction.action}
@@ -143,7 +159,7 @@ export default function CourseTermActions({
                   inactive={absenceSaving}
                   onClick={() => onToggleAbsence(swapPendingAbsenceAction.outcome)}
                 />
-              )}
+              ))}
 
               {swapForThisTerm && swapForThisTermCancellable && (
                 <CourseTermActionButton
@@ -165,7 +181,9 @@ export default function CourseTermActions({
             </>
           ) : (
             <>
-              {primaryAbsenceAction ? (
+              {withdrawReturnButton ? (
+                withdrawReturnButton
+              ) : primaryAbsenceAction ? (
                 <CourseTermActionButton
                   ref={absenceButtonRef}
                   action={primaryAbsenceAction.action}
@@ -197,18 +215,6 @@ export default function CourseTermActions({
                 </p>
               )}
             </>
-          )}
-          {hasCancellationReturnRequest && onWithdrawReturnRequest && (
-            <CourseTermActionButton
-              action="Anfrage zurückziehen"
-              courseName={course.name}
-              termIso={selectedDateKey}
-              labelExtras={termActionExtras}
-              className="secondary"
-              busy={absenceSaving}
-              inactive={absenceSaving}
-              onClick={onWithdrawReturnRequest}
-            />
           )}
           {hasPendingRequestsFromOrigin && canSwapFromOrigin && (
             <CourseTermActionButton
