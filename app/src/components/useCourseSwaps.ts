@@ -472,7 +472,7 @@ export function useCourseSwaps(
             return false;
           }
           const proceed = confirm(
-            "Kein freier Platz bis zur Raumgrenze. Anfrage auf Rücknahme stellen? Du bleibst abgesagt und stehst auf der Warteliste vor normalen Tauschanfragen. Offene Tauschanfragen bleiben, bis du wieder übernommen wirst.",
+            "Kein freier Platz bis zur Raumgrenze. Anfrage auf Rücknahme stellen? Du bleibst abgesagt und stehst auf der Warteliste vor normalen Tauschanfragen. Vor dem Cutoff kommst du automatisch zurück, sobald ein Platz frei ist, auch innerhalb deines eigenen Zeitpuffers. Offene Tausche von diesem Termin enden dann.",
           );
           if (!proceed) return false;
           nextWaitlist = placeCancellationReturnRequest(nextWaitlist, nextCancelled, userName);

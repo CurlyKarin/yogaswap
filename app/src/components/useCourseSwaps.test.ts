@@ -1478,7 +1478,7 @@ describe("useCourseSwaps", () => {
     });
 
     expect(outcome).toBe("returnRequested");
-    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("Anfrage auf Rücknahme"));
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("automatisch zurück"));
     expect(deleteSwap).not.toHaveBeenCalled();
     expect(updateOverride).toHaveBeenCalledWith(
       1,
@@ -1542,7 +1542,7 @@ describe("useCourseSwaps", () => {
     });
 
     expect(outcome).toBe("returnRequested");
-    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("Anfrage auf Rücknahme"));
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("automatisch zurück"));
     expect(deleteSwap).not.toHaveBeenCalled();
     expect(updateOverride).toHaveBeenCalledWith(
       1,

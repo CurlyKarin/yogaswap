@@ -388,6 +388,7 @@ test("promotes cancellation return request before a normal waitlist swap (#453)"
     .resolvesOnce({ Items: [pendingSwap] })
     .resolvesOnce({ Items: [course] })
     .resolvesOnce({ Items: [overrideWithReturn] })
+    .resolvesOnce({ Items: [] })
     .resolvesOnce({ Items: [pendingSwap] })
     .resolvesOnce({ Items: [course] })
     .resolvesOnce({ Items: [overrideAfter] })
@@ -464,6 +465,49 @@ test("promotes a return request into a freed overbook seat ahead of a normal wai
   expect(JSON.stringify(updates[0].args[0].input.UpdateExpression ?? "")).not.toContain("#status");
 });
 
+test("does not reinstate a return request while an active swap from the origin exists (#453)", async () => {
+  const course = {
+    id: { N: "2" },
+    name: { S: "Yoga" },
+    weekday: { S: "Tuesday" },
+    time: { S: "10:00" },
+    capacity: { N: "2" },
+    overbookLimit: { N: "1" },
+    participants: { L: [{ S: "Anton" }, { S: "Bob" }, { S: "Carol" }] },
+    dates: { L: [{ S: "2025-10-02" }] },
+  };
+  const overrideWithReturn = {
+    courseId: { S: "2" },
+    date: { S: "2025-10-02" },
+    participants: { L: [] },
+    cancelledParticipants: { L: [{ S: "Anton" }] },
+    swapped: { L: [] },
+    waitlist: { L: [{ S: "Anton" }] },
+  };
+  const activeOriginSwap = {
+    participantId: { S: "Anton" },
+    fromCourseId: { N: "2" },
+    fromDate: { S: "2025-10-02" },
+    toCourseId: { N: "9" },
+    toDate: { S: "2025-10-09" },
+    status: { S: "active" },
+  };
+
+  ddbMock.on(UpdateItemCommand).resolves({});
+  ddbMock.on(QueryCommand).callsFake((input) => {
+    if (input.TableName === "test-courses") return { Items: [course] };
+    if (input.TableName !== "test-swaps") return { Items: [overrideWithReturn] };
+    const prefix = input.ExpressionAttributeValues?.[":prefix"]?.S;
+    if (prefix) return { Items: [activeOriginSwap] };
+    return { Items: [] };
+  });
+
+  const result = await handler(makeEvent({ currentUser: "Alice" }));
+  expect(result.statusCode).toBe(200);
+  expect(JSON.parse(result.body).promoted).toBe(0);
+  expect(ddbMock.commandCalls(UpdateItemCommand)).toHaveLength(0);
+});
+
 test("does not promote a return request when guests already fill the room limit (#453)", async () => {
   const course = {
     id: { N: "2" },
@@ -499,6 +543,62 @@ test("does not promote a return request when guests already fill the room limit 
   expect(result.statusCode).toBe(200);
   expect(JSON.parse(result.body).promoted).toBe(0);
   expect(ddbMock.commandCalls(UpdateItemCommand)).toHaveLength(0);
+});
+
+test("promotes a return request inside the personal buffer but outside studio cutoff (#453)", async () => {
+  // TEST_NOW 06:00 UTC; Kurs 10:00. Studio-Cutoff 60 lässt den Termin zu,
+  // persönlich 300 Min. würde eine normale Warteliste sperren.
+  const course = {
+    id: { N: "2" },
+    name: { S: "Yoga" },
+    weekday: { S: "Monday" },
+    time: { S: "10:00" },
+    capacity: { N: "2" },
+    participants: { L: [{ S: "Anton" }, { S: "Bob" }] },
+    dates: { L: [{ S: "2025-09-01" }] },
+  };
+  const overrideWithReturn = {
+    courseId: { S: "2" },
+    date: { S: "2025-09-01" },
+    participants: { L: [] },
+    cancelledParticipants: { L: [{ S: "Anton" }] },
+    swapped: { L: [] },
+    waitlist: { L: [{ S: "Anton" }] },
+  };
+  const overrideAfter = {
+    ...overrideWithReturn,
+    cancelledParticipants: { L: [] },
+    waitlist: { L: [] },
+  };
+
+  process.env.PARTICIPANTS_TABLE = "test-participants";
+  ddbMock.on(GetItemCommand).resolves({
+    Item: {
+      tenantId: { S: "default-tenant" },
+      userId: { S: "Anton" },
+      settings: { M: { waitlistNoPromoteWithinMinutes: { N: "300" } } },
+    },
+  });
+  let reinstated = false;
+  ddbMock.on(UpdateItemCommand).callsFake(() => {
+    reinstated = true;
+    return {};
+  });
+  ddbMock.on(QueryCommand).callsFake((input) => {
+    if (input.TableName === "test-swaps") return { Items: [] };
+    if (input.TableName === "test-courses") return { Items: [course] };
+    return { Items: [reinstated ? overrideAfter : overrideWithReturn] };
+  });
+
+  const result = await handler(makeEvent({ currentUser: "Alice" }));
+  expect(result.statusCode).toBe(200);
+  expect(JSON.parse(result.body).promoted).toBe(1);
+  const updates = ddbMock.commandCalls(UpdateItemCommand);
+  expect(updates.length).toBeGreaterThanOrEqual(1);
+  const values = updates[0].args[0].input.ExpressionAttributeValues ?? {};
+  expect(values[":cancelledParticipants"]).toEqual({ L: [] });
+
+  delete process.env.PARTICIPANTS_TABLE;
 });
 
 test("keeps cancellation return request on the waitlist inside cutoff (#453)", async () => {
