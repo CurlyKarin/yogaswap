@@ -1,3 +1,4 @@
+import { isCancellationReturnRequest } from "shared/cancellationReturnRequest";
 import { formatCourseIsoDateDe } from "shared/courseStatus";
 import { sameParticipantRef } from "shared/participantActor";
 import type { Course, Swap } from "shared/types";
@@ -5,7 +6,10 @@ import { displayNameForParticipantRef } from "./participants";
 
 export type TermSwapMovementKind = "outgoing_active" | "incoming_active" | "outgoing_pending" | "incoming_pending";
 
-export type TermAbsenceNoteKind = "absence_short_notice" | "absence_open";
+export type TermAbsenceNoteKind =
+  | "absence_short_notice"
+  | "absence_return_request"
+  | "absence_open";
 
 export type TermStaffFooterKind = TermAbsenceNoteKind | TermSwapMovementKind;
 
@@ -138,6 +142,7 @@ export function buildTermAbsenceNotes(params: {
   swaps: Swap[];
   cancelledParticipants: string[];
   shortNoticeCancellations: string[];
+  waitlist?: string[];
   participantNameByRef?: Map<string, string>;
 }): TermStaffFooterLine[] {
   const {
@@ -146,6 +151,7 @@ export function buildTermAbsenceNotes(params: {
     swaps,
     cancelledParticipants,
     shortNoticeCancellations,
+    waitlist,
     participantNameByRef,
   } = params;
 
@@ -166,8 +172,17 @@ export function buildTermAbsenceNotes(params: {
   for (const ref of cancelledParticipants) {
     const trimmed = ref.trim();
     if (!trimmed) continue;
-    if (hasOutgoingSwapFromTerm(swaps, courseId, dateIso, trimmed)) continue;
     const personLabel = displayNameForParticipantRef(trimmed, participantNameByRef);
+    if (isCancellationReturnRequest(trimmed, cancelledParticipants, waitlist)) {
+      lines.push({
+        key: `return|${trimmed.toLowerCase()}`,
+        kind: "absence_return_request",
+        personLabel,
+        line: `${personLabel} · abgesagt, Anfrage auf Rücknahme`,
+      });
+      continue;
+    }
+    if (hasOutgoingSwapFromTerm(swaps, courseId, dateIso, trimmed)) continue;
     lines.push({
       key: `rc|${trimmed.toLowerCase()}`,
       kind: "absence_open",
@@ -178,7 +193,8 @@ export function buildTermAbsenceNotes(params: {
 
   const kindOrder: Record<TermAbsenceNoteKind, number> = {
     absence_short_notice: 0,
-    absence_open: 1,
+    absence_return_request: 1,
+    absence_open: 2,
   };
   return lines.sort((a, b) => {
     const byKind =
@@ -196,6 +212,7 @@ export function buildTermStaffFooterLines(params: {
   allCourses: Course[];
   cancelledParticipants: string[];
   shortNoticeCancellations: string[];
+  waitlist?: string[];
   participantNameByRef?: Map<string, string>;
 }): TermStaffFooterLine[] {
   const absences = buildTermAbsenceNotes(params);

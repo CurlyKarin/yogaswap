@@ -100,6 +100,45 @@ describe("cutoffOverrideValidation", () => {
     expect(error).toBe("In diesem Zeitfenster nur kurzfristige Absage möglich (Platz bleibt belegt).");
   });
 
+  it("erlaubt RC-Rücknahme im Cutoff, wenn die Person wieder belegt wird", () => {
+    const before = makeOverride({
+      participants: [],
+      cancelledParticipants: ["alice"],
+    });
+    const after = makeOverride({
+      participants: [],
+      cancelledParticipants: [],
+    });
+    const error = validateSelfServiceOverrideTransition({
+      ...baseInput,
+      before,
+      after,
+      now: new Date(2099, 5, 15, 9, 30),
+    });
+    expect(error).toBeNull();
+  });
+
+  it("sperrt im Cutoff den Neueintritt ohne vorherige RC-Absage", () => {
+    const before = makeOverride({
+      participants: [],
+      cancelledParticipants: [],
+      swapped: [],
+    });
+    const after = makeOverride({
+      participants: [],
+      cancelledParticipants: [],
+      swapped: ["mia"],
+    });
+    const error = validateSelfServiceOverrideTransition({
+      ...baseInput,
+      actorNickname: "mia",
+      before,
+      after,
+      now: new Date(2099, 5, 15, 9, 30),
+    });
+    expect(error).toBe("Absage kann in diesem Zeitfenster nicht zurückgenommen werden.");
+  });
+
   it("erlaubt unveränderte Actor-Werte", () => {
     const before = makeOverride();
     const after = makeOverride({ waitlist: ["mia"] });

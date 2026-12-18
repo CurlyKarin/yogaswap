@@ -25,7 +25,16 @@ type Props = {
   participantActionsLocked?: boolean;
   tenantSettings?: TenantSettings;
   waitlistNoPromoteWithinMinutes?: number | null;
-  onToggleAbsence: (course: Course, dateIso: string, userName: string) => Promise<boolean>;
+  onToggleAbsence: (
+    course: Course,
+    dateIso: string,
+    userName: string,
+  ) => Promise<boolean | "returnRequested">;
+  onWithdrawReturnRequest: (
+    course: Course,
+    dateIso: string,
+    userName: string,
+  ) => Promise<boolean>;
   confirmSwap: (fromCourse: Course, fromDateIso: string, toCourseId: number, toDateIso: string, userName: string) => void;
   requestSwap: (fromCourse: Course, fromDateIso: string, toCourseId: number, toDateIso: string, userName: string) => void;
   cancelSwap: (swap: Swap, clickedCourseId: number, clickedDateIso: string) => void;
@@ -60,6 +69,7 @@ export default function CourseCard({
   tenantSettings,
   waitlistNoPromoteWithinMinutes,
   onToggleAbsence,
+  onWithdrawReturnRequest,
   confirmSwap,
   requestSwap,
   cancelSwap,
@@ -98,6 +108,7 @@ export default function CourseCard({
     showPreviewMarker,
     cancelledParticipants,
     shortNotice,
+    waitlist,
   } = termState;
 
   const [showSwapModal, setShowSwapModal] = useState(false);
@@ -150,6 +161,7 @@ export default function CourseCard({
             allCourses,
             cancelledParticipants,
             shortNoticeCancellations: shortNotice,
+            waitlist,
             participantNameByRef,
           })
         : [],
@@ -162,6 +174,7 @@ export default function CourseCard({
       allCourses,
       cancelledParticipants,
       shortNotice,
+      waitlist,
       participantNameByRef,
     ],
   );
@@ -182,7 +195,11 @@ export default function CourseCard({
         }
         restoreAbsenceFocusRef.current = true;
         setAbsenceAnnouncement(
-          formatAbsenceAnnouncement(course.name, selectedDateKey, outcome),
+          formatAbsenceAnnouncement(
+            course.name,
+            selectedDateKey,
+            succeeded === "returnRequested" ? "returnRequested" : outcome,
+          ),
         );
       } catch {
         setAbsenceAnnouncement(formatAbsenceAnnouncement(course.name, selectedDateKey, "error"));
@@ -192,6 +209,27 @@ export default function CourseCard({
     },
     [absenceSaving, course, onToggleAbsence, selectedDateKey, userName],
   );
+
+  const handleWithdrawReturnRequest = useCallback(async () => {
+    if (absenceSaving) return;
+    setAbsenceSaving(true);
+    setAbsenceAnnouncement(formatAbsenceAnnouncement(course.name, selectedDateKey, "saving"));
+    try {
+      const succeeded = await onWithdrawReturnRequest(course, selectedDateKey, userName);
+      if (!succeeded) {
+        setAbsenceAnnouncement("");
+        return;
+      }
+      restoreAbsenceFocusRef.current = true;
+      setAbsenceAnnouncement(
+        formatAbsenceAnnouncement(course.name, selectedDateKey, "returnWithdrawn"),
+      );
+    } catch {
+      setAbsenceAnnouncement(formatAbsenceAnnouncement(course.name, selectedDateKey, "error"));
+    } finally {
+      setAbsenceSaving(false);
+    }
+  }, [absenceSaving, course, onWithdrawReturnRequest, selectedDateKey, userName]);
 
   useEffect(() => {
     setAbsenceAnnouncement("");
@@ -299,6 +337,9 @@ export default function CourseCard({
         showSwapModal={showSwapModal}
         notEnrolledInTermHint={notEnrolledInTermHint}
         onToggleAbsence={handleToggleAbsence}
+        onWithdrawReturnRequest={() => {
+          void handleWithdrawReturnRequest();
+        }}
         onOpenSwapModal={openSwapModal}
         onCloseSwapModal={closeSwapModal}
         onCancelSwap={cancelSwap}

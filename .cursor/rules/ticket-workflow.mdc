@@ -1,0 +1,34 @@
+---
+description: Ticket-Start, Branch und Abschluss — Kontinuität auch in frischen Chats
+alwaysApply: true
+---
+
+# Ticket-Workflow
+
+Frische Agent-Chats pro Ticket sind erwünscht. Kontinuität kommt aus Rules + Issue, nicht aus Chat-History.
+
+## Start (bei „setz #N um“ / Ticket nennen)
+
+1. `gh issue view N` (Permissions `all`) — Ziel, Scope, Abgrenzung lesen
+2. **Subtickets prüfen:** Ist das Issue für einen PR zu groß oder klar in unabhängige Schnitte teilbar?  
+   - Wenn ja: **Vorschlag** (welche Subtickets, Reihenfolge) + **Entscheidung nötig** — erst nach Freigabe `gh issue create`  
+   - Wenn nein / trivial: kurz sagen „ein Schnitt reicht“ und weiter
+3. Branch von aktuellem `main` (bzw. Basis laut Issue): `feature/…` oder `fix/…`
+4. Kurz sagen: **Scope**, was **drin** / **nicht drin** ist; offene Produktfragen **als Entscheidung** stellen (siehe `clarity-and-decisions.mdc`)
+5. Verhaltensänderung → TDD (`tdd.mdc`); sonst nur wenn sinnvoll
+
+## Während der Arbeit
+
+- An Issue-Scope halten; Scope-Erweiterung nur nach Freigabe
+- Bugbot-/Follow-up-Lows: fixen vs. notieren vs. neues Ticket — **nachfragen**, nicht still anlegen
+- Nach Umsetzung: **bereit zum Testen** (Branch nennen); Webapp vs. nur Unit kurz sagen (`testing-guidance.mdc`)
+
+## Abschluss
+
+- Commit / Push / PR nur nach ausdrücklichem Auftrag (`no-auto-commit-pr.mdc`, `pre-pr-review.mdc`)
+- PR-Titel/Body Deutsch; `Closes #N` wenn das Ticket damit erledigt ist
+
+## Nicht
+
+- Langen Vorgänger-Chat voraussetzen
+- Parallel mehrere unzusammenhängende Tickets in einem Rutsch „aufräumen“, außer ausdrücklich verlangt

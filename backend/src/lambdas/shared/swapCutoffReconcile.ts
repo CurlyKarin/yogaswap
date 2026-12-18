@@ -1,7 +1,8 @@
 import { DeleteItemCommand, GetItemCommand, UpdateItemCommand } from "@aws-sdk/client-dynamodb";
 import type { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import type { Swap, TenantSettings } from "@yogaswap/shared";
+import type { CourseDateOverride, Swap, TenantSettings } from "@yogaswap/shared";
 import {
+  includesUserCaseInsensitive,
   isWithinCancellationSwapCutoff,
   removeUserCaseInsensitive,
   resolveCancellationSwapCutoffMinutes,
@@ -82,6 +83,7 @@ export async function reconcilePendingSwapsPastOriginCutoff(input: {
   const now = input.now ?? new Date();
   const cutoffMinutes = resolveCancellationSwapCutoffMinutes(tenantSettings);
   const kept: Swap[] = [];
+  const originOverrideCache = new Map<string, CourseDateOverride | null>();
 
   for (const swap of swaps) {
     if (swap.status !== "pending") {
@@ -101,6 +103,25 @@ export async function reconcilePendingSwapsPastOriginCutoff(input: {
       kept.push(swap);
       continue;
     }
+    const originKey = `${swap.fromCourseId}_${swap.fromDate}`;
+    let originOverride = originOverrideCache.get(originKey);
+    if (originOverride === undefined) {
+      const originResp = await client.send(
+        new GetItemCommand({
+          TableName: overridesTable,
+          Key: { tenantId: { S: tenantId }, courseId_date: { S: originKey } },
+          ConsistentRead: true,
+        }),
+      );
+      originOverride = originResp.Item ? mapOverrideItem(originResp.Item) : null;
+      originOverrideCache.set(originKey, originOverride);
+    }
+    // RC behält den Anspruch auf Ersatz, auch wenn der Ursprung später im Cutoff liegt.
+    if (includesUserCaseInsensitive(originOverride?.cancelledParticipants, participantId)) {
+      kept.push(swap);
+      continue;
+    }
+
     const user_swapId = `${participantId}#${swapId}`;
     await client.send(
       new DeleteItemCommand({

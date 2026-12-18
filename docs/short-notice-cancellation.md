@@ -37,14 +37,18 @@
 
 ## RC-Rücknahme (rechtzeitig abgesagt)
 
-RC-Rücknahme ist möglich (auch im Cutoff), wenn noch Platz frei ist. Vor dem Ausführen erscheint ein Bestätigungsdialog.
+RC-Rücknahme ist möglich (auch im Cutoff), wenn danach noch Platz bis `maxCapacity` frei ist. Die Cutoff-Prüfung lässt diese Rücknahme zu. Liegt die Belegung danach über `maxCapacity`, blockt `updateOverride`. Vor dem Ausführen erscheint ein Bestätigungsdialog.
 
 | Szenario | Verhalten |
 |--------|-----------|
 | RC + **pending** Swaps vorhanden | Warnung; bei Bestätigung werden pending Swaps vom Ursprung gelöscht (Anspruch auf Ersatz erlischt) |
 | RC + **keine** Swaps | Warnung; bei Bestätigung Rücknahme der Absage |
 | RC + **aktiver zukünftiger** Swap | Warnung; bei Bestätigung wird der aktive Swap aufgehoben |
-| RC + **aktiver vergangener** Swap | Kein Rücknahme-Button (auch außerhalb Cutoff) |
+| RC + **aktiver** Swap vom Ursprung | Rücknahme lehnt das Backend ab, solange der erfüllte Tausch von diesem Termin besteht (#453). Der Button fehlt in der Oberfläche bisher nur, wenn das Ziel schon stattgefunden hat. Einen stattgefundenen Tausch abbrechen bleibt #479. |
+| RC + **kein Platz** bis `maxCapacity` (#453) | Person bleibt in `cancelledParticipants` und kommt zusätzlich vorn auf `waitlist` (vor normalen Tauschanfragen, untereinander FIFO). Kein pending Swap. Offene Tausche bleiben, bis die Person wirklich zurück ist. Chip in der Warteliste: rot durchgestrichen, „abgesagt, Anfrage auf Rücknahme“. Auch im Cutoff anlegbar. Für Kursleitung im Kartenfuß: „abgesagt, Anfrage auf Rücknahme“ statt „noch ohne Anfrage“. |
+| RC + Anfrage auf Rücknahme steht | Roter Button **„Anfrage zurückziehen“** steht an der Stelle von **„Absage zurücknehmen“**, auch vor dem Cutoff. Er nimmt nur den Wartelisten-Eintrag zurück. Die Absage und offene Tausche bleiben. **„Absage zurücknehmen“** erscheint wieder, sobald die Anfrage weg ist. |
+
+Außerhalb des Cutoff rückt so eine Anfrage automatisch nach, sobald der nächste Platz (Namen + Gäste) noch in `maxCapacity` passt — auch in der Überbelegung, auch wenn der Platz durch weniger Gäste frei wird, und auch innerhalb eines längeren persönlichen Zeitpuffers. Sie steht vor der normalen Warteliste. Der persönliche Puffer gilt weiter für normale Wartelisten-Anfragen. Normale Tauschanfragen rücken weiter nur unter `capacity` nach. Im Cutoff bleibt der Eintrag liegen (wird nicht wie eine normale Warteliste bereinigt) und rückt nicht automatisch; Kursleitung kann ihn bewusst übernehmen (#427), auch mit Cutoff-Bestätigung. Die Übernahme hebt die RC auf und löscht Tausche von diesem Ursprung. SN bleibt davon unberührt: der Platz ist weiter belegt, Rücknahme wie bisher ohne Warteliste.
 
 ## Abgrenzung
 
@@ -55,7 +59,7 @@ RC-Rücknahme ist möglich (auch im Cutoff), wenn noch Platz frei ist. Vor dem A
 
 ## Pending-Aufräumen
 
-Beim Laden (`getSwaps`, `getSwapsByStatus`): `pending`-Swaps, deren **Ursprung** im Cutoff liegt, werden entfernt und Wartelisten am Ziel bereinigt (`swapCutoffReconcile`).
+Beim Laden (`getSwaps`, `getSwapsByStatus`): `pending`-Swaps, deren **Ursprung** im Cutoff liegt, werden entfernt und Wartelisten am Ziel bereinigt (`swapCutoffReconcile`). Ausnahme: die Person ist am Ursprung rechtzeitig abgesagt (`cancelledParticipants`). Dann bleibt der Tausch und der Platz auf der Ziel-Warteliste — der Anspruch auf Ersatz erlischt erst mit der echten Rücknahme.
 
 **Ziel im Cutoff:** keine neuen Tauschanfragen oder Wartelisten-Einträge (UI `getAvailableDates`/`getWaitlistDates`, `requestSwap`/`confirmSwap`, API `createSwap`) — konsistent mit `processPromotions`, das in diesem Fenster nicht nachrückt.
 

@@ -1,0 +1,35 @@
+---
+description: GitHub-Issues und Epics anlegen — Struktur, Schnitt, Querverweise
+alwaysApply: true
+---
+
+# Issues anlegen
+
+Sprache/Neutrum: `language-and-style.mdc`. Anlegen nur auf Wunsch der Nutzerin (oder klare Formulierung „Ticket dafür“).
+
+## Wann Issue vs. Epic
+
+| Art | Wann |
+|-----|------|
+| **Issue** | Ein lieferbarer Schnitt (MVP klar abgrenzbar) |
+| **Epic** | Fernziel / mehrere Schnitte; Bau erst nach Klärung — explizit „vorgedacht“ |
+
+## Mindeststruktur (Issue)
+
+1. **Problem / Ziel** — warum, für wen  
+2. **Scope** — was drin ist (Stichpunkte)  
+3. **Abgrenzung** — was nicht / verwandte Tickets  
+4. **Offene Produktfragen** — wenn Entscheidung offen  
+5. Optional: Akzeptanz grob, Code-Hinweise, Labels (`enhancement` / `bug`)
+
+Umsetzungsweg nicht festnageln, wenn die Nutzerin Optionen will — dann kurz **Möglichkeiten** nennen inkl. Best-Practice-Vorschlag (`clarity-and-decisions.mdc`).
+
+## Querverweise
+
+- Verwandte Issues im Body verlinken (`#N`)  
+- Bei Scope-Split: Kommentar am alten Ticket + neues Issue; Titel/Body des alten ggf. nachziehen  
+
+## Nicht
+
+- Stillschweigend Dutzende Subtickets ohne Nachfrage  
+- Produkt- und Technik-Epics vermischen ohne Abgrenzungstabelle  

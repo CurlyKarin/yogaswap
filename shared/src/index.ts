@@ -6,6 +6,7 @@ export * from './tenantSettings';
 export * from './tenantHost';
 export * from './rollingHorizonShrink';
 export * from './cancellationSwapCutoff';
+export * from './cancellationReturnRequest';
 export * from './courseCapacity';
 export * from './courseDuration';
 export * from './overrideOccupancy';

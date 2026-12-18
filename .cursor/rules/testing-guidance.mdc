@@ -1,0 +1,29 @@
+---
+description: Wann Webapp/Staging vs. nur Unit — nach Umsetzung kurz sagen
+alwaysApply: true
+---
+
+# Testen (Orientierung)
+
+Nach Umsetzung immer sagen: **Branch** + ob **Webapp** sinnvoll ist oder **nur Unit/API**.
+
+## Webapp / Staging lohnt sich
+
+- Sichtbare UX (Warnungen, Chips, Wochen-Default, Dialoge)
+- Staff-Flows: Gast±, WL-Übernahme, Soft-Exceed Confirm, Cutoff-Ack
+- Absage/Tausch Happy Path (RC/SN, Cancel nach Promote)
+
+Staging: erst nach Deploy/`main`-Merge (oder lokal gegen Staging-API, falls üblich). URL: `docs` / `domain-glossary.mdc`.
+
+## Eher nur Unit / kaum manuell
+
+- Atomizität, TransactWrite, Race, Conditional Checks
+- Reines Datums-Matching (`sameInstant`), IAM/Terraform-Wiring
+- Refactors ohne Verhaltensänderung
+
+Kurz nennen, was manuell **nicht** zuverlässig reproduzierbar ist.
+
+## Nicht
+
+- Nutzerin bitten, Races mit zwei parallelen Tabs zu „beweisen“, wenn Tests das abdecken
+- Staging als Pflicht vor jedem Commit andeuten (`no-auto-commit-pr.mdc`: erst lokal fertig zum Testen)

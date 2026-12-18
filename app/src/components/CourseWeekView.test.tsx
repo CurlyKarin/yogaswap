@@ -48,6 +48,7 @@ const baseProps = {
   actor: { nickname: baseUser.nickname },
   canSeeCourseManagement: false,
   onToggleAbsence: noopToggleAbsence,
+  onWithdrawReturnRequest: vi.fn(async () => true),
   confirmSwap: noop,
   requestSwap: noop,
   cancelSwap: noop,

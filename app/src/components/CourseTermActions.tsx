@@ -61,6 +61,7 @@ type CourseTermActionsProps = {
   /** null = kein Teilnehmer-Hinweis (z. B. Kursverwaltung mit Tausch-Übersicht #414). */
   notEnrolledInTermHint: ReactNode | null;
   onToggleAbsence: (outcome: AbsenceToggleOutcome) => void;
+  onWithdrawReturnRequest?: () => void;
   onOpenSwapModal: () => void;
   onCloseSwapModal: () => void;
   onCancelSwap: (swap: Swap, clickedCourseId: number, clickedDateIso: string) => void;
@@ -83,6 +84,7 @@ export default function CourseTermActions({
   showSwapModal,
   notEnrolledInTermHint,
   onToggleAbsence,
+  onWithdrawReturnRequest,
   onOpenSwapModal,
   onCloseSwapModal,
   onCancelSwap,
@@ -113,10 +115,26 @@ export default function CourseTermActions({
     termActionExtras,
     swapPendingAbsenceAction,
     primaryAbsenceAction,
+    hasCancellationReturnRequest,
     swapModalTitle,
     swapForWaitlist,
     cancellableUserSwapsOnCourse,
   } = termState;
+
+  const withdrawReturnButton =
+    hasCancellationReturnRequest && onWithdrawReturnRequest ? (
+      <CourseTermActionButton
+        ref={absenceButtonRef}
+        action="Anfrage zurückziehen"
+        courseName={course.name}
+        termIso={selectedDateKey}
+        labelExtras={termActionExtras}
+        className="danger"
+        busy={absenceSaving}
+        inactive={absenceSaving}
+        onClick={onWithdrawReturnRequest}
+      />
+    ) : null;
 
   if (isSelectedTermPreview) {
     return null;
@@ -128,7 +146,8 @@ export default function CourseTermActions({
         <div className="actions">
           {swapForThisTerm ? (
             <>
-              {swapPendingAbsenceAction && (
+              {withdrawReturnButton ??
+                (swapPendingAbsenceAction && (
                 <CourseTermActionButton
                   ref={absenceButtonRef}
                   action={swapPendingAbsenceAction.action}
@@ -140,7 +159,7 @@ export default function CourseTermActions({
                   inactive={absenceSaving}
                   onClick={() => onToggleAbsence(swapPendingAbsenceAction.outcome)}
                 />
-              )}
+              ))}
 
               {swapForThisTerm && swapForThisTermCancellable && (
                 <CourseTermActionButton
@@ -162,7 +181,9 @@ export default function CourseTermActions({
             </>
           ) : (
             <>
-              {primaryAbsenceAction ? (
+              {withdrawReturnButton ? (
+                withdrawReturnButton
+              ) : primaryAbsenceAction ? (
                 <CourseTermActionButton
                   ref={absenceButtonRef}
                   action={primaryAbsenceAction.action}

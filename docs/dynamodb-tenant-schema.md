@@ -39,7 +39,7 @@ DynamoDB erlaubt keine Änderung von Partition- oder Sort-Key bestehender Tabell
 | date           | S   | –             | Datum (ISO) |
 | participants   | L   | –             | Legacy-Snapshot; Delta-Felder nutzen **Nicknames** |
 | swapped        | L   | –             | Getauschte (Nicknames) |
-| waitlist       | L   | –             | Warteliste (Nicknames) |
+| waitlist       | L   | –             | Warteliste (Nicknames). Rückkehr-Anfrage (#453): zusätzlich in `cancelledParticipants` |
 
 - **Zugriff:** `Query(tenantId)`; optional `begins_with(courseId_date, courseId + "_")` für einen Kurs. Einzelner Override: `GetItem(tenantId, courseId + "_" + date)`.
 

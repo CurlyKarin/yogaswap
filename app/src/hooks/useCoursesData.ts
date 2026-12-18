@@ -386,6 +386,7 @@ export function useCoursesData({
     requestSwap: swapHandlers.requestSwap,
     cancelSwap: swapHandlers.cancelSwap,
     onToggleAbsence: swapHandlers.onToggleAbsence,
+    withdrawReturnRequest: swapHandlers.withdrawReturnRequest,
     adjustGuestCount: swapHandlers.adjustGuestCount,
     promoteWaitlistPerson: swapHandlers.promoteWaitlistPerson,
     canManageGuestSeats: canManageParticipants(membershipForPermissions, tenant?.settings),

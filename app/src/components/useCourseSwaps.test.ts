@@ -1424,6 +1424,192 @@ describe("useCourseSwaps", () => {
     alertSpy.mockRestore();
   });
 
+  it("RC ohne Platz bis maxCapacity stellt Anfrage auf Rücknahme und lässt Tausche stehen (#453)", async () => {
+    const fetchData = vi.fn().mockResolvedValue(undefined);
+    const fullCourse: Course = {
+      ...course,
+      capacity: 1,
+      overbookLimit: 0,
+      participants: ["alice", "bob"],
+    };
+    const fullOverride: CourseDateOverride = {
+      courseId: 1,
+      date: "2099-06-16",
+      participants: [],
+      cancelledParticipants: ["alice"],
+      swapped: [],
+      waitlist: ["carol"],
+    };
+    const setOverrides = vi.fn((updater: (prev: CourseDateOverride[]) => CourseDateOverride[]) =>
+      updater([fullOverride]),
+    );
+    const pending: Swap = {
+      participantId: "alice",
+      fromCourseId: 1,
+      fromDate: "2099-06-16",
+      toCourseId: 2,
+      toDate: "2099-06-17",
+      status: "pending",
+    };
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    (processPromotions as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      swaps: [],
+      overrides: [fullOverride],
+    });
+
+    const { result } = renderHook(() =>
+      useCourseSwaps(
+        [fullCourse],
+        [fullOverride],
+        setOverrides as unknown as (
+          value: CourseDateOverride[] | ((prev: CourseDateOverride[]) => CourseDateOverride[])
+        ) => void,
+        [pending],
+        vi.fn(),
+        baseUser,
+        { nickname: baseUser.nickname },
+        fetchData,
+      ),
+    );
+
+    let outcome: boolean | "returnRequested" | undefined;
+    await act(async () => {
+      outcome = await result.current.onToggleAbsence(fullCourse, "2099-06-16", baseUser.nickname);
+    });
+
+    expect(outcome).toBe("returnRequested");
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("automatisch zurück"));
+    expect(deleteSwap).not.toHaveBeenCalled();
+    expect(updateOverride).toHaveBeenCalledWith(
+      1,
+      "2099-06-16",
+      expect.objectContaining({
+        cancelledParticipants: ["alice"],
+        waitlist: ["alice", "carol"],
+      }),
+    );
+    confirmSpy.mockRestore();
+  });
+
+  it("RC stellt Anfrage auf Rücknahme, wenn Gäste die Raumgrenze schon sprengen (#453)", async () => {
+    const fetchData = vi.fn().mockResolvedValue(undefined);
+    const guestBlownCourse: Course = {
+      ...course,
+      capacity: 2,
+      overbookLimit: 0,
+      participants: ["alice"],
+    };
+    const guestBlownOverride: CourseDateOverride = {
+      courseId: 1,
+      date: "2099-06-16",
+      participants: [],
+      cancelledParticipants: ["alice"],
+      swapped: [],
+      waitlist: ["carol"],
+      anonymousTrialCount: 3,
+    };
+    const setOverrides = vi.fn((updater: (prev: CourseDateOverride[]) => CourseDateOverride[]) =>
+      updater([guestBlownOverride]),
+    );
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    (processPromotions as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      swaps: [],
+      overrides: [guestBlownOverride],
+    });
+
+    const { result } = renderHook(() =>
+      useCourseSwaps(
+        [guestBlownCourse],
+        [guestBlownOverride],
+        setOverrides as unknown as (
+          value: CourseDateOverride[] | ((prev: CourseDateOverride[]) => CourseDateOverride[])
+        ) => void,
+        [],
+        vi.fn(),
+        baseUser,
+        { nickname: baseUser.nickname },
+        fetchData,
+      ),
+    );
+
+    let outcome: boolean | "returnRequested" | undefined;
+    await act(async () => {
+      outcome = await result.current.onToggleAbsence(
+        guestBlownCourse,
+        "2099-06-16",
+        baseUser.nickname,
+      );
+    });
+
+    expect(outcome).toBe("returnRequested");
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("automatisch zurück"));
+    expect(deleteSwap).not.toHaveBeenCalled();
+    expect(updateOverride).toHaveBeenCalledWith(
+      1,
+      "2099-06-16",
+      expect.objectContaining({
+        cancelledParticipants: ["alice"],
+        waitlist: ["alice", "carol"],
+      }),
+    );
+    confirmSpy.mockRestore();
+  });
+
+  it("Rücknahme-Anfrage zurückziehen lässt die Absage stehen und nimmt nur die Warteliste (#453)", async () => {
+    const fetchData = vi.fn().mockResolvedValue(undefined);
+    const returnOverride: CourseDateOverride = {
+      courseId: 1,
+      date: "2099-06-16",
+      participants: [],
+      cancelledParticipants: ["alice"],
+      swapped: [],
+      waitlist: ["alice", "carol"],
+    };
+    const setOverrides = vi.fn();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const pending: Swap = {
+      participantId: "alice",
+      fromCourseId: 1,
+      fromDate: "2099-06-16",
+      toCourseId: 2,
+      toDate: "2099-06-17",
+      status: "pending",
+    };
+
+    const { result } = renderHook(() =>
+      useCourseSwaps(
+        [course],
+        [returnOverride],
+        setOverrides as unknown as (
+          value: CourseDateOverride[] | ((prev: CourseDateOverride[]) => CourseDateOverride[])
+        ) => void,
+        [pending],
+        vi.fn(),
+        baseUser,
+        { nickname: baseUser.nickname },
+        fetchData,
+      ),
+    );
+
+    let outcome = false;
+    await act(async () => {
+      outcome = await result.current.withdrawReturnRequest(course, "2099-06-16", baseUser.nickname);
+    });
+
+    expect(outcome).toBe(true);
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining("zurückziehen"));
+    expect(deleteSwap).not.toHaveBeenCalled();
+    expect(updateOverride).toHaveBeenCalledWith(
+      1,
+      "2099-06-16",
+      expect.objectContaining({
+        cancelledParticipants: ["alice"],
+        waitlist: ["carol"],
+      }),
+    );
+    confirmSpy.mockRestore();
+  });
+
   it("adjustGuestCount erhöht anonymousTrialCount per updateOverride", async () => {
     const setOverrides = vi.fn();
     const fetchData = vi.fn().mockResolvedValue(undefined);

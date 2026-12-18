@@ -68,6 +68,7 @@ const { mockUseCoursesData, createCoursesDataMock, lastWeekViewProps } = vi.hois
     requestSwap: ReturnType<typeof vi.fn>;
     cancelSwap: ReturnType<typeof vi.fn>;
     onToggleAbsence: ReturnType<typeof vi.fn>;
+    withdrawReturnRequest: ReturnType<typeof vi.fn>;
     adjustGuestCount: ReturnType<typeof vi.fn>;
     promoteWaitlistPerson: ReturnType<typeof vi.fn>;
     canManageGuestSeats: boolean;
@@ -95,6 +96,7 @@ const { mockUseCoursesData, createCoursesDataMock, lastWeekViewProps } = vi.hois
     requestSwap: vi.fn(),
     cancelSwap: vi.fn(),
     onToggleAbsence: vi.fn(),
+    withdrawReturnRequest: vi.fn(),
     adjustGuestCount: vi.fn(),
     promoteWaitlistPerson: vi.fn(),
     canManageGuestSeats: false,

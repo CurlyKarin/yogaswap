@@ -27,6 +27,7 @@ vi.mock("../components/useCourseSwaps", () => ({
     requestSwap: vi.fn(),
     cancelSwap: vi.fn(),
     onToggleAbsence: vi.fn(),
+    withdrawReturnRequest: vi.fn(),
     adjustGuestCount: vi.fn(),
     promoteWaitlistPerson: vi.fn(),
   }),
