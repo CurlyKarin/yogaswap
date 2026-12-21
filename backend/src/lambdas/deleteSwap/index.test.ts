@@ -79,6 +79,50 @@ describe("deleteSwap Lambda", () => {
     expect(DeleteItemCommand).not.toHaveBeenCalled();
   });
 
+  test("returns 403 when active swap target is past and origin is still ahead (#479)", async () => {
+    mockSend
+      .mockResolvedValueOnce({
+        Item: {
+          fromDate: { S: "2099-06-20" },
+          toDate: { S: "2020-01-13" },
+          fromCourseId: { S: "1" },
+          toCourseId: { S: "2" },
+          status: { S: "active" },
+        },
+      })
+      .mockResolvedValueOnce({ Item: { time: { S: "10:00" } } })
+      .mockResolvedValueOnce({ Item: { time: { S: "10:00" } } });
+
+    const event = makeEvent("2099-06-20_1_2020-01-13_2", "Nia");
+    const result = await handler(event);
+
+    expect(result.statusCode).toBe(403);
+    expect(JSON.parse(result.body).error).toContain("Vergangenheit");
+    expect(DeleteItemCommand).not.toHaveBeenCalled();
+  });
+
+  test("deletes a pending swap when target is past and origin is still ahead (#479)", async () => {
+    mockSend
+      .mockResolvedValueOnce({
+        Item: {
+          fromDate: { S: "2099-06-20" },
+          toDate: { S: "2020-01-13" },
+          fromCourseId: { S: "1" },
+          toCourseId: { S: "2" },
+          status: { S: "pending" },
+        },
+      })
+      .mockResolvedValueOnce({ Item: { time: { S: "10:00" } } })
+      .mockResolvedValueOnce({ Item: { time: { S: "10:00" } } })
+      .mockResolvedValueOnce({});
+
+    const event = makeEvent("2099-06-20_1_2020-01-13_2", "Nia");
+    const result = await handler(event);
+
+    expect(result.statusCode).toBe(200);
+    expect(DeleteItemCommand).toHaveBeenCalled();
+  });
+
   test("deletes an existing swap when target is still in the future", async () => {
     mockSend
       .mockResolvedValueOnce({

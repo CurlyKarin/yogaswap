@@ -2,6 +2,7 @@ import { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import { GetItemCommand, QueryCommand, UpdateItemCommand, DeleteItemCommand } from "@aws-sdk/client-dynamodb";
 import {
   isCancellationReturnRequest,
+  isOccurrenceInPast,
   isSwapTargetInCutoffWindow,
   listIncludesAnyUserRef,
   listsAfterReturnReinstatement,
@@ -70,11 +71,28 @@ function stringList(values: string[]) {
   return { L: values.map((value) => ({ S: value })) };
 }
 
+async function loadCourseTime(
+  tenantId: string,
+  coursesTable: string,
+  courseId: number,
+): Promise<string | null> {
+  const response = await client.send(
+    new GetItemCommand({
+      TableName: coursesTable,
+      Key: { tenantId: { S: tenantId }, courseId: { S: String(courseId) } },
+      ConsistentRead: true,
+    }),
+  );
+  if (!response.Item) return null;
+  return response.Item.time?.S ?? "";
+}
+
 /** Ersatzanspruch erlischt, sobald die Person wirklich zurück auf dem Termin ist. */
 async function clearOriginSwapsAfterReturn(params: {
   tenantId: string;
   swapsTable: string;
   overridesTable: string;
+  coursesTable: string;
   participantId: string;
   courseId: number;
   date: string;
@@ -101,7 +119,20 @@ async function clearOriginSwapsAfterReturn(params: {
     );
   if (originSwaps.length === 0) return;
 
+  const swapsToClear: Swap[] = [];
   for (const swap of originSwaps) {
+    if (swap.status === "active") {
+      const targetTime = await loadCourseTime(params.tenantId, params.coursesTable, swap.toCourseId);
+      // Fail closed: ohne Kurszeit das vergangene Ziel nicht umschreiben (#479).
+      if (targetTime == null || isOccurrenceInPast(swap.toDate, targetTime)) {
+        continue;
+      }
+    }
+    swapsToClear.push(swap);
+  }
+  if (swapsToClear.length === 0) return;
+
+  for (const swap of swapsToClear) {
     const swapId = `${swap.fromDate}_${swap.fromCourseId}_${swap.toDate}_${swap.toCourseId}`;
     await client.send(
       new DeleteItemCommand({
@@ -124,7 +155,7 @@ async function clearOriginSwapsAfterReturn(params: {
   );
   for (const item of overridesData.Items || []) {
     const override = mapOverrideItem(item);
-    const affected = originSwaps.filter(
+    const affected = swapsToClear.filter(
       (swap) => swap.toCourseId === override.courseId && swap.toDate === override.date,
     );
     if (affected.length === 0) continue;
@@ -444,6 +475,7 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
         tenantId,
         swapsTable,
         overridesTable,
+        coursesTable,
         participantId: canonical,
         courseId,
         date,

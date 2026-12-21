@@ -788,7 +788,9 @@ export function useCourseSwaps(
         console.log("[cancelSwap use] START", { swap, clickedCourseId, clickedDateIso, swaps });
         if (!canCancelSwap(swap, courses)) {
           alert(
-            "Dieser Tausch kann nicht mehr abgebrochen werden — Ursprung und Zieltermin liegen in der Vergangenheit.",
+            swap.status === "active"
+              ? "Dieser Tausch kann nicht mehr abgebrochen werden — der Zieltermin liegt in der Vergangenheit."
+              : "Dieser Tausch kann nicht mehr abgebrochen werden — Ursprung und Zieltermin liegen in der Vergangenheit.",
           );
           return;
         }

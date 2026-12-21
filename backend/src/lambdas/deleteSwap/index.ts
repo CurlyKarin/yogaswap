@@ -1,6 +1,6 @@
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from "aws-lambda";
 import { DeleteItemCommand, GetItemCommand } from "@aws-sdk/client-dynamodb";
-import { canCancelSwap } from "@yogaswap/shared";
+import { canCancelSwap, type SwapStatus } from "@yogaswap/shared";
 import { getTenantContext } from "../shared/tenantContext";
 import { dynamoClient } from "../shared/dynamoClient";
 import { getDelegationErrorResponse } from "../shared/delegation";
@@ -112,23 +112,26 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       ]);
 
       if (fromTime != null && toTime != null) {
+        const status: SwapStatus = swapItem.status?.S === "pending" ? "pending" : "active";
         const swap = {
           fromCourseId: Number.parseInt(fromCourseId, 10),
           fromDate,
           toCourseId: Number.parseInt(toCourseId, 10),
           toDate,
+          status,
         };
         const courses = [
           { id: swap.fromCourseId, time: fromTime },
           { id: swap.toCourseId, time: toTime },
         ];
         if (!canCancelSwap(swap, courses)) {
+          const error =
+            status === "active"
+              ? "Dieser Tausch kann nicht mehr abgebrochen werden — der Zieltermin liegt in der Vergangenheit."
+              : "Dieser Tausch kann nicht mehr abgebrochen werden — Ursprung und Zieltermin liegen in der Vergangenheit.";
           return {
             statusCode: 403,
-            body: JSON.stringify({
-              error:
-                "Dieser Tausch kann nicht mehr abgebrochen werden — Ursprung und Zieltermin liegen in der Vergangenheit.",
-            }),
+            body: JSON.stringify({ error }),
           };
         }
       }

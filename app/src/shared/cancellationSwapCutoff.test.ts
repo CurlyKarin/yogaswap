@@ -130,4 +130,55 @@ describe("cancellationSwapCutoff", () => {
 
     expect(canCancelSwap(swap, courses, now)).toBe(true);
   });
+
+  it("canCancelSwap blocks active swap when target is past and origin is still ahead (#479)", () => {
+    const courses = [
+      { id: 1, time: "10:00" },
+      { id: 2, time: "10:00" },
+    ];
+    const now = new Date(2026, 0, 10, 12, 0);
+    const swap = {
+      fromCourseId: 1,
+      fromDate: "2026-01-20",
+      toCourseId: 2,
+      toDate: "2026-01-06",
+      status: "active" as const,
+    };
+
+    expect(canCancelSwap(swap, courses, now)).toBe(false);
+  });
+
+  it("canCancelSwap keeps pending swap cancellable when target is past (#479)", () => {
+    const courses = [
+      { id: 1, time: "10:00" },
+      { id: 2, time: "10:00" },
+    ];
+    const now = new Date(2026, 0, 10, 12, 0);
+    const swap = {
+      fromCourseId: 1,
+      fromDate: "2026-01-20",
+      toCourseId: 2,
+      toDate: "2026-01-06",
+      status: "pending" as const,
+    };
+
+    expect(canCancelSwap(swap, courses, now)).toBe(true);
+  });
+
+  it("canCancelSwap allows active swap when both terms are still ahead (#479)", () => {
+    const courses = [
+      { id: 1, time: "10:00" },
+      { id: 2, time: "10:00" },
+    ];
+    const now = new Date(2026, 0, 10, 12, 0);
+    const swap = {
+      fromCourseId: 1,
+      fromDate: "2026-01-20",
+      toCourseId: 2,
+      toDate: "2026-01-22",
+      status: "active" as const,
+    };
+
+    expect(canCancelSwap(swap, courses, now)).toBe(true);
+  });
 });

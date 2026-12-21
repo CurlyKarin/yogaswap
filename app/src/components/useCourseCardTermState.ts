@@ -140,8 +140,21 @@ export function useCourseCardTermState({
     course.time,
     cutoffMinutes,
   );
+  const hasActiveOriginSwapWithPastTarget = swaps.some((s) => {
+    if (
+      !matchesSwapParticipant(s, actor) ||
+      s.status !== "active" ||
+      s.fromCourseId !== course.id ||
+      s.fromDate !== selectedDateKey
+    ) {
+      return false;
+    }
+    const targetTime = allCourses.find((entry) => entry.id === s.toCourseId)?.time ?? "";
+    return isOccurrenceInPast(s.toDate, targetTime);
+  });
   const canSwapFromOrigin =
     (originallyParticipant || hasCancelled) &&
+    !hasActiveOriginSwapWithPastTarget &&
     canCreateSwapFromOrigin({
       isoDate: selectedDateKey,
       courseTime: course.time,
@@ -151,14 +164,6 @@ export function useCourseCardTermState({
       participants,
       originallyParticipant,
     });
-  const hasActiveOriginSwapInPast = swaps.some(
-    (s) =>
-      matchesSwapParticipant(s, actor) &&
-      s.status === "active" &&
-      s.fromCourseId === course.id &&
-      s.fromDate === selectedDateKey &&
-      new Date(s.toDate) < new Date(),
-  );
   const hasActiveSwapFromOrigin = swaps.some(
     (s) =>
       matchesSwapParticipant(s, actor) &&
@@ -173,7 +178,7 @@ export function useCourseCardTermState({
     userName,
   );
   const canUndoRegularAbsence =
-    hasCancelled && !isShortNotice && !isParticipant && !hasActiveOriginSwapInPast;
+    hasCancelled && !isShortNotice && !isParticipant && !hasActiveOriginSwapWithPastTarget;
   const hasCancellationReturnRequest = isCancellationReturnRequest(
     userName,
     cancelledParticipants,

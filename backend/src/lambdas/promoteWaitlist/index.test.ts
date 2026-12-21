@@ -1,5 +1,6 @@
 import { mockClient } from "aws-sdk-client-mock";
 import {
+  DeleteItemCommand,
   DynamoDBClient,
   GetItemCommand,
   QueryCommand,
@@ -319,6 +320,123 @@ describe("promoteWaitlist Lambda", () => {
     expect(values[":cancelledParticipants"]).toEqual({ L: [] });
     expect(values[":waitlist"]).toEqual({ L: [{ S: "carol" }] });
     expect(values[":swapped"]).toEqual({ L: [] });
+  });
+
+  it("keeps an active origin swap whose target already happened (#479)", async () => {
+    dynamoMock.on(UpdateItemCommand).resolves({});
+    dynamoMock.on(DeleteItemCommand).resolves({});
+    dynamoMock.on(GetItemCommand).callsFake((input) => {
+      if (input.TableName === "memberships") {
+        return Promise.resolve({ Item: membershipItem("admin") });
+      }
+      if (input.TableName === "tenants") {
+        return Promise.resolve({
+          Item: { tenantId: { S: "default-tenant" }, settings: { M: {} } },
+        });
+      }
+      if (input.TableName === "courses") {
+        const courseId = input.Key?.courseId?.S;
+        if (courseId === "2") {
+          return Promise.resolve({
+            Item: {
+              tenantId: { S: "default-tenant" },
+              courseId: { S: "2" },
+              id: { N: "2" },
+              name: { S: "Ziel" },
+              weekday: { S: "Monday" },
+              time: { S: "10:00" },
+              capacity: { N: "10" },
+              overbookLimit: { N: "0" },
+              participants: { L: [] },
+              dates: { L: [{ S: "2020-01-13" }] },
+            },
+          });
+        }
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: "default-tenant" },
+            courseId: { S: "1" },
+            id: { N: "1" },
+            name: { S: "Ursprung" },
+            weekday: { S: "Monday" },
+            time: { S: "10:00" },
+            capacity: { N: "10" },
+            overbookLimit: { N: "0" },
+            participants: { L: [{ S: "anton" }, { S: "bob" }] },
+            dates: { L: [{ S: "2099-06-16" }] },
+          },
+        });
+      }
+      if (input.TableName === "overrides") {
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: "default-tenant" },
+            courseId_date: { S: "1_2099-06-16" },
+            courseId: { S: "1" },
+            date: { S: "2099-06-16" },
+            participants: { L: [] },
+            cancelledParticipants: { L: [{ S: "anton" }] },
+            swapped: { L: [] },
+            waitlist: { L: [{ S: "anton" }] },
+          },
+        });
+      }
+      return Promise.resolve({ Item: undefined });
+    });
+    dynamoMock.on(QueryCommand).callsFake((input) => {
+      if (input.TableName === "swaps") {
+        return Promise.resolve({
+          Items: [
+            {
+              tenantId: { S: "default-tenant" },
+              user_swapId: { S: "anton#2099-06-16_1_2020-01-13_2" },
+              participantId: { S: "anton" },
+              fromCourseId: { N: "1" },
+              fromDate: { S: "2099-06-16" },
+              toCourseId: { N: "2" },
+              toDate: { S: "2020-01-13" },
+              status: { S: "active" },
+            },
+          ],
+        });
+      }
+      if (input.TableName === "overrides") {
+        return Promise.resolve({
+          Items: [
+            {
+              tenantId: { S: "default-tenant" },
+              courseId_date: { S: "2_2020-01-13" },
+              courseId: { S: "2" },
+              date: { S: "2020-01-13" },
+              participants: { L: [] },
+              cancelledParticipants: { L: [] },
+              swapped: { L: [{ S: "anton" }] },
+              waitlist: { L: [] },
+              shortNoticeCancellations: { L: [] },
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ Items: [] });
+    });
+
+    const result = await handler(
+      eventFor({
+        courseId: "1",
+        date: "2099-06-16",
+        body: { participantId: "anton" },
+      }),
+    );
+    expect(result.statusCode).toBe(200);
+
+    const deletes = dynamoMock.commandCalls(DeleteItemCommand);
+    expect(deletes).toHaveLength(0);
+
+    const targetUpdates = dynamoMock.commandCalls(UpdateItemCommand).filter((call) => {
+      const key = call.args[0].input.Key?.courseId_date?.S;
+      return key === "2_2020-01-13";
+    });
+    expect(targetUpdates).toHaveLength(0);
   });
 
   it("returns 200 even when processPromotions fails after activate (#459)", async () => {
