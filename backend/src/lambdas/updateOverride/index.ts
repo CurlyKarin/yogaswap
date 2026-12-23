@@ -2,7 +2,9 @@ import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { GetItemCommand, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 import {
   ACTIVE_ORIGIN_SWAP_BLOCKS_RETURN,
+  ACTIVE_ORIGIN_SWAP_BLOCKS_RETURN_REQUEST,
   nicknamesLeavingRegularCancellation,
+  nicknamesNewlyOnCancellationReturnRequest,
   userHasActiveSwapFromOrigin,
 } from '../shared/originSwapReturnGuard';
 import { getTenantContext } from '../shared/tenantContext';
@@ -202,6 +204,32 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
           return {
             statusCode: 400,
             body: JSON.stringify({ error: ACTIVE_ORIGIN_SWAP_BLOCKS_RETURN }),
+          };
+        }
+      }
+    }
+
+    if (updates.waitlist !== undefined && swapsTable) {
+      const mergedForReturnRequest = mergeOverrideUpdate(before, baseParticipants, updates);
+      const newlyRequested = nicknamesNewlyOnCancellationReturnRequest({
+        beforeCancelled: before?.cancelledParticipants,
+        beforeWaitlist: before?.waitlist,
+        afterCancelled: mergedForReturnRequest.cancelledParticipants,
+        afterWaitlist: mergedForReturnRequest.waitlist,
+      });
+      for (const nickname of newlyRequested) {
+        const blocked = await userHasActiveSwapFromOrigin({
+          client,
+          swapsTable,
+          tenantId,
+          user: nickname,
+          courseId: Number(legacyCourseId),
+          date,
+        });
+        if (blocked) {
+          return {
+            statusCode: 400,
+            body: JSON.stringify({ error: ACTIVE_ORIGIN_SWAP_BLOCKS_RETURN_REQUEST }),
           };
         }
       }

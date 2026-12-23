@@ -727,7 +727,17 @@ export function useCourseSwaps(
             !(s.toCourseId === toCourseId && s.toDate === toDateIso)
         );
         if (pendingFromSameOrigin.length > 0) {
-          await Promise.all(pendingFromSameOrigin.map((swap) => deleteSwap(swap)));
+          await Promise.all(
+            pendingFromSameOrigin.map(async (pending) => {
+              try {
+                await deleteSwap(pending);
+              } catch (err) {
+                // createSwap räumt übrige pending Anfragen bereits serverseitig auf.
+                if (axios.isAxiosError(err) && err.response?.status === 404) return;
+                throw err;
+              }
+            }),
+          );
 
           setOverrides((prev) =>
             prev.map((override) => {
@@ -855,12 +865,19 @@ export function useCourseSwaps(
         console.log("[cancelSwap] START", { swap, clickedCourseId, clickedDateIso, isOrigin });
 
         const swapsToDelete = isOrigin
-          ? swaps.filter(
-              (s) =>
-                s.participantId === swap.participantId &&
-                s.fromCourseId === swap.fromCourseId &&
-                s.fromDate === swap.fromDate
-            )
+          ? swaps.filter((s) => {
+              if (
+                s.participantId !== swap.participantId ||
+                s.fromCourseId !== swap.fromCourseId ||
+                s.fromDate !== swap.fromDate
+              ) {
+                return false;
+              }
+              if (s.status === "pending") return true;
+              // Offene Anfrage abbrechen darf einen erfüllten Tausch nicht mitlöschen.
+              if (swap.status !== "active") return false;
+              return canCancelSwap(s, courses);
+            })
           : [swap];
 
         // Overrides zuerst bereinigen, dann Swap löschen (#458): sonst bleibt bei
@@ -991,6 +1008,18 @@ export function useCourseSwaps(
     async (fromCourse: Course, fromDateIso: string, toCourseId: number, toDateIso: string, userName: string) => {
       try {
         if (!assertCanSwapFromOrigin(fromCourse, fromDateIso, userName)) return;
+
+        const existingActive = swaps.find(
+          (s) =>
+            matchesNamedParticipant(s.participantId, userName) &&
+            s.fromCourseId === fromCourse.id &&
+            s.fromDate === fromDateIso &&
+            s.status === "active",
+        );
+        if (existingActive) {
+          alert("Du hast bereits einen aktiven Tausch für diesen Termin!");
+          return;
+        }
 
         // 1) prüfen, ob schon ein Swap existiert
         const existing = swaps.find(

@@ -322,7 +322,7 @@ describe("promoteWaitlist Lambda", () => {
     expect(values[":swapped"]).toEqual({ L: [] });
   });
 
-  it("keeps an active origin swap whose target already happened (#479)", async () => {
+  it("rejects a return request takeover when an active origin swap target already happened (#479)", async () => {
     dynamoMock.on(UpdateItemCommand).resolves({});
     dynamoMock.on(DeleteItemCommand).resolves({});
     dynamoMock.on(GetItemCommand).callsFake((input) => {
@@ -427,16 +427,11 @@ describe("promoteWaitlist Lambda", () => {
         body: { participantId: "anton" },
       }),
     );
-    expect(result.statusCode).toBe(200);
-
-    const deletes = dynamoMock.commandCalls(DeleteItemCommand);
-    expect(deletes).toHaveLength(0);
-
-    const targetUpdates = dynamoMock.commandCalls(UpdateItemCommand).filter((call) => {
-      const key = call.args[0].input.Key?.courseId_date?.S;
-      return key === "2_2020-01-13";
-    });
-    expect(targetUpdates).toHaveLength(0);
+    expect(result.statusCode).toBe(400);
+    expect(JSON.parse(result.body).error).toMatch(/Rücknahme|erfüllter Tausch/);
+    expect(dynamoMock.commandCalls(UpdateItemCommand)).toHaveLength(0);
+    expect(dynamoMock.commandCalls(DeleteItemCommand)).toHaveLength(0);
+    expect(runPromotionsMock).not.toHaveBeenCalled();
   });
 
   it("returns 200 even when processPromotions fails after activate (#459)", async () => {
