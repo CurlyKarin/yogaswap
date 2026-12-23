@@ -6,6 +6,24 @@ import { dynamoItemToSwap } from "./swapDynamo";
 export const ACTIVE_ORIGIN_SWAP_BLOCKS_RETURN =
   "Absage kann nicht zurückgenommen werden, solange ein erfüllter Tausch von diesem Termin besteht.";
 
+export const ACTIVE_ORIGIN_SWAP_BLOCKS_RETURN_REQUEST =
+  "Anfrage auf Rücknahme ist nicht möglich, solange ein erfüllter Tausch von diesem Termin besteht.";
+
+export function nicknamesNewlyOnCancellationReturnRequest(params: {
+  beforeCancelled?: string[];
+  beforeWaitlist?: string[];
+  afterCancelled?: string[];
+  afterWaitlist?: string[];
+}): string[] {
+  const afterCancelled = params.afterCancelled ?? [];
+  const beforeWaitlist = params.beforeWaitlist ?? [];
+  return (params.afterWaitlist ?? []).filter(
+    (name) =>
+      includesUserCaseInsensitive(afterCancelled, name) &&
+      !includesUserCaseInsensitive(beforeWaitlist, name),
+  );
+}
+
 export function nicknamesLeavingRegularCancellation(
   beforeCancelled: string[] | undefined,
   afterCancelled: string[] | undefined,

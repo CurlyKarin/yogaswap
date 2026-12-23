@@ -162,9 +162,14 @@ function resolveCourseTime(courses: Pick<Course, "id" | "time">[], courseId: num
   return courses.find((course) => course.id === courseId)?.time ?? "";
 }
 
-/** Tausch nicht mehr abbrechen, wenn Ursprung und Ziel vergangen sind (#203). */
+/**
+ * Tausch nicht mehr abbrechen, wenn Ursprung und Ziel vergangen sind (#203).
+ * Erfüllter Tausch bleibt gesperrt, sobald das Ziel stattgefunden hat (#479).
+ * Offene Anfragen bleiben abbrechbar, solange nicht beide Termine vorbei sind.
+ */
 export function canCancelSwap(
-  swap: Pick<Swap, "fromCourseId" | "fromDate" | "toCourseId" | "toDate">,
+  swap: Pick<Swap, "fromCourseId" | "fromDate" | "toCourseId" | "toDate"> &
+    Partial<Pick<Swap, "status">>,
   courses: Pick<Course, "id" | "time">[],
   now: Date = new Date(),
 ): boolean {
@@ -178,5 +183,6 @@ export function canCancelSwap(
     resolveCourseTime(courses, swap.toCourseId),
     now,
   );
+  if (swap.status !== "pending" && targetPast) return false;
   return !(originPast && targetPast);
 }

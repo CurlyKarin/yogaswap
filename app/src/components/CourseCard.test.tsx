@@ -860,6 +860,174 @@ describe("CourseCard", () => {
     expect(screen.queryByRole("button", { name: /Tausch abbrechen/i })).not.toBeInTheDocument();
   });
 
+  it("blendet Aktionen am Ursprung aus, wenn das aktive Tauschziel schon vorbei ist (#479)", () => {
+    const originDate = "2099-06-16";
+    const pastTarget = "2099-06-05";
+    const course: Course = {
+      ...baseCourse,
+      dates: [originDate],
+      participants: ["alice"],
+    };
+    const targetCourse: Course = {
+      ...baseCourse,
+      id: 2,
+      name: "Yoga Advanced",
+      dates: [pastTarget],
+      participants: [],
+    };
+    const swaps: Swap[] = [
+      {
+        participantId: "alice",
+        fromCourseId: 1,
+        fromDate: originDate,
+        toCourseId: 2,
+        toDate: pastTarget,
+        status: "active",
+      },
+    ];
+
+    renderCourseCard({
+      course,
+      allCourses: [course, targetCourse],
+      dates: [new Date(`${originDate}T10:00:00Z`)],
+      overrides: [
+        {
+          courseId: 1,
+          date: originDate,
+          participants: [],
+          cancelledParticipants: ["alice"],
+          swapped: [],
+          waitlist: [],
+        },
+      ],
+      swaps,
+      showOverbookingDetails: true,
+      currentUser: { nickname: "alice", email: "", role: "admin" },
+    });
+
+    expect(screen.queryByRole("button", { name: /Tausch abbrechen/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Absage zurücknehmen/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Anderen Termin wählen/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Weitere Tauschanfrage/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Getauscht mit 05\.06\.2099 · Yoga Advanced/i)).toBeInTheDocument();
+    expect(screen.getByText("alice → Yoga Advanced · 05.06.2099")).toBeInTheDocument();
+  });
+
+  it("bietet keine weitere Tauschanfrage, wenn das aktive Ziel schon vorbei ist (#479)", () => {
+    const originDate = "2099-06-16";
+    const pastTarget = "2099-06-05";
+    const pendingTarget = "2099-06-20";
+    const targetCourse: Course = {
+      ...baseCourse,
+      id: 2,
+      name: "Yoga Advanced",
+      dates: [pastTarget, pendingTarget],
+      participants: [],
+    };
+    const swaps: Swap[] = [
+      {
+        participantId: "alice",
+        fromCourseId: 1,
+        fromDate: originDate,
+        toCourseId: 2,
+        toDate: pendingTarget,
+        status: "pending",
+      },
+      {
+        participantId: "alice",
+        fromCourseId: 1,
+        fromDate: originDate,
+        toCourseId: 2,
+        toDate: pastTarget,
+        status: "active",
+      },
+    ];
+
+    renderCourseCard({
+      allCourses: [baseCourse, targetCourse],
+      overrides: [
+        {
+          ...baseOverride,
+          participants: [],
+          cancelledParticipants: ["alice"],
+        },
+      ],
+      swaps,
+    });
+
+    expect(
+      screen.queryByRole("button", { name: selectedTermActionName("Weitere Tauschanfrage") }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: selectedTermActionName("Anderen Termin wählen") }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lässt erfüllten Tausch abbrechen, solange beide Termine noch bevorstehen (#479)", () => {
+    const originDate = "2099-06-16";
+    const futureTarget = "2099-06-17";
+    const targetCourse: Course = {
+      ...baseCourse,
+      id: 2,
+      name: "Yoga Advanced",
+      dates: [futureTarget],
+      participants: [],
+    };
+    const swaps: Swap[] = [
+      {
+        participantId: "alice",
+        fromCourseId: 1,
+        fromDate: originDate,
+        toCourseId: 2,
+        toDate: futureTarget,
+        status: "active",
+      },
+    ];
+
+    renderCourseCard({
+      allCourses: [baseCourse, targetCourse],
+      overrides: [
+        {
+          ...baseOverride,
+          participants: [],
+          cancelledParticipants: ["alice"],
+        },
+      ],
+      swaps,
+    });
+
+    expect(
+      screen.getByRole("button", { name: selectedTermActionName("Tausch abbrechen") }),
+    ).toBeInTheDocument();
+  });
+
+  it("lässt offene Tauschanfrage abbrechen, auch wenn das Ziel schon vorbei ist (#479)", () => {
+    const pastTarget = "2099-06-05";
+    const targetCourse: Course = {
+      ...baseCourse,
+      id: 2,
+      name: "Yoga Advanced",
+      dates: [pastTarget],
+      participants: [],
+    };
+    const swaps: Swap[] = [
+      {
+        ...baseSwap,
+        toDate: pastTarget,
+        status: "pending",
+      },
+    ];
+
+    renderCourseCard({
+      allCourses: [baseCourse, targetCourse],
+      swaps,
+    });
+
+    expect(
+      screen.getByRole("button", { name: selectedTermActionName("Tauschanfragen abbrechen") }),
+    ).toBeInTheDocument();
+  });
+
   it("ruft cancelSwap auf, wenn 'Tauschanfragen abbrechen' geklickt wird", () => {
     const cancelSwap = vi.fn();
     const swaps: Swap[] = [baseSwap];

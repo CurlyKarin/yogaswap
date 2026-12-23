@@ -703,4 +703,73 @@ describe('updateOverride Lambda', () => {
     expect(JSON.parse(result.body).error).toMatch(/erfüllter Tausch/);
     expect(dynamoMock.commandCalls(UpdateItemCommand)).toHaveLength(0);
   });
+
+  it('rejects a cancellation return request while an active swap from that origin exists (#479)', async () => {
+    process.env.SWAPS_TABLE = 'test-swaps';
+    dynamoMock.on(GetItemCommand).callsFake((input) => {
+      if (input.TableName === process.env.COURSES_TABLE) {
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: 'default-tenant' },
+            courseId: { S: '1' },
+            time: { S: '10:00' },
+            capacity: { N: '1' },
+            overbookLimit: { N: '0' },
+            participants: { L: [{ S: 'Luna' }] },
+          },
+        });
+      }
+      if (input.TableName === process.env.OVERRIDES_TABLE) {
+        return Promise.resolve({
+          Item: {
+            tenantId: { S: 'default-tenant' },
+            courseId_date: { S: '1_2025-10-01' },
+            courseId: { S: '1' },
+            date: { S: '2025-10-01' },
+            participants: { L: [] },
+            cancelledParticipants: { L: [{ S: 'Luna' }] },
+            swapped: { L: [] },
+            waitlist: { L: [] },
+          },
+        });
+      }
+      return Promise.resolve({ Item: undefined });
+    });
+    dynamoMock.on(QueryCommand).resolves({
+      Items: [
+        {
+          participantId: { S: 'Luna' },
+          fromCourseId: { N: '1' },
+          fromDate: { S: '2025-10-01' },
+          toCourseId: { N: '2' },
+          toDate: { S: '2025-09-01' },
+          status: { S: 'active' },
+        },
+      ],
+    });
+    dynamoMock.on(UpdateItemCommand).resolves({});
+
+    const event: APIGatewayProxyEvent = {
+      pathParameters: { courseId: '1', date: '2025-10-01' },
+      body: JSON.stringify({
+        cancelledParticipants: ['Luna'],
+        waitlist: ['Luna'],
+      }),
+      headers: {},
+      multiValueHeaders: {},
+      httpMethod: 'PUT',
+      isBase64Encoded: false,
+      path: '/overrides/1/2025-10-01',
+      queryStringParameters: null,
+      multiValueQueryStringParameters: null,
+      stageVariables: null,
+      resource: '',
+      requestContext: {} as any,
+    };
+
+    const result = await handler(event);
+    expect(result.statusCode).toBe(400);
+    expect(JSON.parse(result.body).error).toMatch(/Rücknahme|erfüllter Tausch/);
+    expect(dynamoMock.commandCalls(UpdateItemCommand)).toHaveLength(0);
+  });
 });

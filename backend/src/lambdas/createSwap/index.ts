@@ -1,5 +1,11 @@
 import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
-import { GetItemCommand, PutItemCommand } from '@aws-sdk/client-dynamodb';
+import {
+  DeleteItemCommand,
+  GetItemCommand,
+  PutItemCommand,
+  QueryCommand,
+  UpdateItemCommand,
+} from '@aws-sdk/client-dynamodb';
 import {
   canCreateSwapFromOrigin,
   hasRegularBookingCapacity,
@@ -7,10 +13,12 @@ import {
   isIsoWithinBoundedSeriesRights,
   isOnOrBeforeCourseRightsEnd,
   isSwapTargetInCutoffWindow,
+  removeUserCaseInsensitive,
   resolveEffectiveTermOccupancy,
   resolveGuestCount,
   resolveStemForDate,
   validateTermOccupancy,
+  type Swap,
 } from '@yogaswap/shared';
 import { getTenantContext } from '../shared/tenantContext';
 import { resolveAppBaseUrlForTenant } from '../shared/appBaseUrl';
@@ -19,8 +27,10 @@ import { getDelegationErrorResponse } from '../shared/delegation';
 import { getDelegationSubjectPolicyErrorResponse } from '../shared/delegationSubjectPolicy';
 import { fetchCourseUidByLegacyCourseId } from '../shared/courseUid';
 import { loadTenantSettings } from '../shared/tenantSettingsLoader';
-import { mapOverrideItem, mapStringList } from '../shared/overrideDynamo';
+import { mapOverrideItem, mapStringList, stringListAttribute } from '../shared/overrideDynamo';
 import { queryCourseEnrollments } from '../shared/courseEnrollmentDynamo';
+import { dynamoItemToSwap } from '../shared/swapDynamo';
+import { hasActiveSwapFromOrigin } from '../shared/originSwapReturnGuard';
 import { notifySwapSuccess } from '../shared/notifications/swapSuccessNotification';
 import { notifyInstructorsOfActiveSwap } from '../shared/notifications/instructorSwapNotifications';
 import { resolveOperationalNickname } from '../shared/participantResolver';
@@ -42,6 +52,86 @@ function scheduleFromCourseItem(item: {
     plannedEndDate: item.plannedEndDate?.S,
     dates: [] as string[],
   };
+}
+
+const ACTIVE_ORIGIN_SWAP_BLOCKS_CREATE =
+  "Du hast bereits einen aktiven Tausch für diesen Termin!";
+
+async function loadUserSwaps(
+  swapsTable: string,
+  tenantId: string,
+  participantId: string,
+): Promise<Swap[]> {
+  const response = await client.send(
+    new QueryCommand({
+      TableName: swapsTable,
+      KeyConditionExpression: "tenantId = :tid AND begins_with(#sk, :prefix)",
+      ExpressionAttributeNames: { "#sk": "user_swapId" },
+      ExpressionAttributeValues: {
+        ":tid": { S: tenantId },
+        ":prefix": { S: `${participantId}#` },
+      },
+      ConsistentRead: true,
+    }),
+  );
+  return (response.Items ?? [])
+    .map((item) => dynamoItemToSwap(item))
+    .filter((swap): swap is Swap => swap != null);
+}
+
+async function deleteOtherPendingOriginSwaps(params: {
+  tenantId: string;
+  swapsTable: string;
+  overridesTable?: string;
+  participantId: string;
+  fromCourseId: number;
+  fromDate: string;
+  toCourseId: number;
+  toDate: string;
+  userSwaps: Swap[];
+}): Promise<void> {
+  const pendingOriginSwaps = params.userSwaps.filter(
+    (swap) =>
+      swap.status === "pending" &&
+      swap.fromCourseId === params.fromCourseId &&
+      swap.fromDate === params.fromDate &&
+      (swap.toCourseId !== params.toCourseId || swap.toDate !== params.toDate),
+  );
+  for (const pending of pendingOriginSwaps) {
+    const swapId = `${pending.fromDate}_${pending.fromCourseId}_${pending.toDate}_${pending.toCourseId}`;
+    const pendingUser = pending.participantId ?? params.participantId;
+    await client.send(
+      new DeleteItemCommand({
+        TableName: params.swapsTable,
+        Key: {
+          tenantId: { S: params.tenantId },
+          user_swapId: { S: `${pendingUser}#${swapId}` },
+        },
+      }),
+    );
+    if (!params.overridesTable) continue;
+    const courseId_date = `${pending.toCourseId}_${pending.toDate}`;
+    const overrideResp = await client.send(
+      new GetItemCommand({
+        TableName: params.overridesTable,
+        Key: { tenantId: { S: params.tenantId }, courseId_date: { S: courseId_date } },
+        ConsistentRead: true,
+      }),
+    );
+    if (!overrideResp.Item) continue;
+    const override = mapOverrideItem(overrideResp.Item);
+    const waitlist = removeUserCaseInsensitive(override.waitlist ?? [], params.participantId);
+    if (waitlist.length === (override.waitlist ?? []).length) continue;
+    await client.send(
+      new UpdateItemCommand({
+        TableName: params.overridesTable,
+        Key: { tenantId: { S: params.tenantId }, courseId_date: { S: courseId_date } },
+        UpdateExpression: "SET #waitlist = :waitlist",
+        ExpressionAttributeNames: { "#waitlist": "waitlist" },
+        ExpressionAttributeValues: { ":waitlist": stringListAttribute(waitlist) },
+      }),
+    );
+  }
 }
 
 function rejectBoundedSeriesSwap(
@@ -268,6 +358,21 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       }
     }
 
+    const userSwaps = await loadUserSwaps(tableName, tenantId, swap.participantId);
+    if (
+      hasActiveSwapFromOrigin(
+        userSwaps,
+        swap.participantId,
+        Number(swap.fromCourseId),
+        swap.fromDate,
+      )
+    ) {
+      return {
+        statusCode: 400,
+        body: JSON.stringify({ error: ACTIVE_ORIGIN_SWAP_BLOCKS_CREATE }),
+      };
+    }
+
     const [fromCourseUid, toCourseUid] = await Promise.all([
       fetchCourseUidByLegacyCourseId(client, coursesTable, tenantId, fromLegacyId),
       fetchCourseUidByLegacyCourseId(client, coursesTable, tenantId, toLegacyId),
@@ -297,6 +402,20 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
     };
 
     await client.send(new PutItemCommand({ TableName: tableName, Item: dynamoItem }));
+
+    if (swap.status === "active") {
+      await deleteOtherPendingOriginSwaps({
+        tenantId,
+        swapsTable: tableName,
+        overridesTable,
+        participantId: swap.participantId,
+        fromCourseId: Number(swap.fromCourseId),
+        fromDate: swap.fromDate,
+        toCourseId: Number(swap.toCourseId),
+        toDate: swap.toDate,
+        userSwaps,
+      });
+    }
 
     if (swap.status === "active") {
       try {

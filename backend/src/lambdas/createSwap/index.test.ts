@@ -1,5 +1,5 @@
 import { APIGatewayProxyEvent } from "aws-lambda";
-import { PutItemCommand } from "@aws-sdk/client-dynamodb";
+import { DeleteItemCommand, PutItemCommand } from "@aws-sdk/client-dynamodb";
 import { handler } from "./index";
 
 jest.mock("@aws-sdk/client-dynamodb", () => {
@@ -8,6 +8,9 @@ jest.mock("@aws-sdk/client-dynamodb", () => {
     DynamoDBClient: jest.fn(() => ({ send: mockSend })),
     GetItemCommand: jest.fn((input) => input),
     PutItemCommand: jest.fn((input) => input),
+    QueryCommand: jest.fn((input) => input),
+    DeleteItemCommand: jest.fn((input) => input),
+    UpdateItemCommand: jest.fn((input) => input),
     mockSend,
   };
 });
@@ -93,6 +96,7 @@ describe("createSwap capacity guard", () => {
       .mockResolvedValueOnce({})
       .mockResolvedValueOnce({ Item: baseCourseItem("2", "2", "1", ["b1"]) })
       .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ Items: [] })
       .mockResolvedValueOnce({ Item: { courseUid: { S: "uid-1" } } })
       .mockResolvedValueOnce({ Item: { courseUid: { S: "uid-2" } } })
       .mockResolvedValueOnce({});
@@ -203,5 +207,116 @@ describe("createSwap capacity guard", () => {
     expect(result.statusCode).toBe(400);
     expect(JSON.parse(result.body).error).toMatch(/Endedatum/);
     expect(PutItemCommand).not.toHaveBeenCalled();
+  });
+
+  const activeOriginSwapItem = {
+    participantId: { S: "alice" },
+    user: { S: "alice" },
+    fromCourseId: { S: "1" },
+    fromDate: { S: "2099-06-16" },
+    toCourseId: { S: "3" },
+    toDate: { S: "2099-06-18" },
+    status: { S: "active" },
+  };
+
+  const pendingOriginSwapItem = {
+    participantId: { S: "alice" },
+    user: { S: "alice" },
+    fromCourseId: { S: "1" },
+    fromDate: { S: "2099-06-16" },
+    toCourseId: { S: "3" },
+    toDate: { S: "2099-06-18" },
+    status: { S: "pending" },
+  };
+
+  it("rejects pending swap when an active swap from the same origin already exists", async () => {
+    mockSend
+      .mockResolvedValueOnce({ Item: baseCourseItem("1", "2", "0", ["alice"]) })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ Item: baseCourseItem("2", "2", "0", ["b1"]) })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ Items: [activeOriginSwapItem] });
+
+    const result = await handler(
+      makeEvent({
+        participantId: "alice",
+        fromCourseId: 1,
+        fromDate: "2099-06-16",
+        toCourseId: 2,
+        toDate: "2099-06-17",
+        status: "pending",
+      }),
+    );
+
+    expect(result.statusCode).toBe(400);
+    expect(JSON.parse(result.body).error).toMatch(/aktiven Tausch/i);
+    expect(PutItemCommand).not.toHaveBeenCalled();
+  });
+
+  it("rejects a second active swap from the same origin", async () => {
+    mockSend
+      .mockResolvedValueOnce({ Item: baseCourseItem("1", "2", "0", ["alice"]) })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ Item: baseCourseItem("2", "2", "1", ["b1"]) })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ Items: [activeOriginSwapItem] });
+
+    const result = await handler(
+      makeEvent({
+        participantId: "alice",
+        fromCourseId: 1,
+        fromDate: "2099-06-16",
+        toCourseId: 2,
+        toDate: "2099-06-17",
+        status: "active",
+      }),
+    );
+
+    expect(result.statusCode).toBe(400);
+    expect(JSON.parse(result.body).error).toMatch(/aktiven Tausch/i);
+    expect(PutItemCommand).not.toHaveBeenCalled();
+  });
+
+  it("deletes other pending origin swaps when creating an active swap", async () => {
+    mockSend
+      .mockResolvedValueOnce({ Item: baseCourseItem("1", "2", "0", ["alice"]) })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ Item: baseCourseItem("2", "2", "1", ["b1"]) })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ Items: [pendingOriginSwapItem] })
+      .mockResolvedValueOnce({ Item: { courseUid: { S: "uid-1" } } })
+      .mockResolvedValueOnce({ Item: { courseUid: { S: "uid-2" } } })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({
+        Item: {
+          courseId: { S: "3" },
+          date: { S: "2099-06-18" },
+          waitlist: { L: [{ S: "alice" }] },
+        },
+      })
+      .mockResolvedValueOnce({});
+
+    const result = await handler(
+      makeEvent({
+        participantId: "alice",
+        fromCourseId: 1,
+        fromDate: "2099-06-16",
+        toCourseId: 2,
+        toDate: "2099-06-17",
+        status: "active",
+      }),
+    );
+
+    expect(result.statusCode).toBe(200);
+    expect(DeleteItemCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        TableName: "test-swaps",
+        Key: {
+          tenantId: { S: "default-tenant" },
+          user_swapId: { S: "alice#2099-06-16_1_2099-06-18_3" },
+        },
+      }),
+    );
   });
 });
